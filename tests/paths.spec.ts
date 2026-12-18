@@ -3,12 +3,17 @@ import { join } from 'node:path'
 import { traeCliCandidates, traeStorageCandidates } from '../src/paths.ts'
 
 describe('Trae storage paths', () => {
-  it('uses the four observed macOS application-support paths', () => {
+  it('uses the two observed macOS application-support paths', () => {
     // Expected values are built with the same host join() as the implementation,
     // so the assertion stays platform-independent: on a POSIX host it matches the
-    // literal mac path structure, on a Windows host it matches the same four
+    // literal mac path structure, on a Windows host it matches the same two
     // directory names and nesting with backslash separators.
-    const apps = ['Trae CN', 'Trae', 'TRAE SOLO CN', 'TRAE SOLO']
+    //
+    // CN-only: the international installs (`Trae`, `TRAE SOLO`) are not probed at
+    // all. A foreign install would only ever yield a credential this build
+    // refuses, and probing it costs a filesystem scan on every refresh — so the
+    // list is exactly the two CN products.
+    const apps = ['Trae CN', 'TRAE SOLO CN']
     const paths = traeStorageCandidates('darwin', '/Users/test', {}).filter(item => item.source === 'desktop').map(item => item.path)
     expect(paths).toEqual(apps.map(app => join('/Users/test', 'Library', 'Application Support', app, 'User', 'globalStorage', 'storage.json')))
   })
@@ -65,7 +70,11 @@ describe('Trae CLI token paths', () => {
     // "not signed in" on every CLI-only machine, including all of WSL2.
     const paths = traeCliCandidates('linux', '/home/u', {}).map(item => item.path)
     expect(paths).toContain(join('/home/u', '.trae-cn', 'trae-jwt-token'))
-    expect(paths).toContain(join('/home/u', '.trae', 'trae-jwt-token'))
+    // CN-only: `~/.trae` is the international CLI home and belongs to a service
+    // this build does not serve, so it is deliberately NOT probed. Asserting the
+    // absence pins that down — a re-added probe would surface a credential the
+    // region gate then refuses, which is worse than never finding it.
+    expect(paths).not.toContain(join('/home/u', '.trae', 'trae-jwt-token'))
   })
 
   it('marks CLI candidates with the cli source so parsing can branch', () => {
@@ -73,9 +82,8 @@ describe('Trae CLI token paths', () => {
     const cli = candidates.filter(item => item.source === 'cli')
     expect(cli.map(item => item.path)).toEqual([
       join('/Users/test', '.trae-cn', 'trae-jwt-token'),
-      join('/Users/test', '.trae', 'trae-jwt-token'),
     ])
-    expect(cli.every(item => item.edition === 'cn' || item.edition === 'sg')).toBe(true)
+    expect(cli.every(item => item.edition === 'cn')).toBe(true)
   })
 
   it('includes CLI candidates alongside desktop ones on every platform', () => {

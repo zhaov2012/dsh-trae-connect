@@ -62,7 +62,7 @@
  * forward-compatible for free: a future 2.x needs no change here, whereas a
  * file-name check alone would have to know about it.
  *
- * @module dsh-connect-trae/pi-ai-runtime
+ * @module dsh-trae-connect/pi-ai-runtime
  */
 
 import { existsSync, readFileSync } from 'node:fs'

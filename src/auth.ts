@@ -43,7 +43,15 @@ export interface TraeCredential {
   expiresAtMs: number
   refreshExpiresAtMs?: number
   edition: TraeEdition
-  source: 'desktop' | 'dsh' | 'cli'
+  /**
+   * Where the credential came from.
+   *
+   * `web` is the browser login: it was minted against the plugin's OWN device
+   * identity, so its refresh has to be signed with that same identity — which
+   * is also why a web credential wins over the desktop copy of the same
+   * account (see `readAll`).
+   */
+  source: 'desktop' | 'dsh' | 'cli' | 'web'
 }
 
 export interface TraeRefreshOutcome {
@@ -113,7 +121,7 @@ export interface TraeAccountChoice {
   enterprise: boolean
   /** Routing bucket of this account (`cn` | `ai`), derived from its credential. */
   region: TraeRegion
-  source: 'desktop' | 'dsh' | 'cli'
+  source: 'desktop' | 'dsh' | 'cli' | 'web'
   tokenExpiresAtMs: number
   /**
    * When this account's refresh token lapses, when the credential carries one.
@@ -353,6 +361,25 @@ export function traeAccountId(credential: Pick<TraeCredential, 'edition' | 'user
 }
 
 /**
+ * Whether two credentials describe the SAME Trae account.
+ *
+ * The account id already answers this whenever both copies carry a userId,
+ * because the id is a hash of edition + userId. It cannot answer it when one
+ * copy has no userId at all (an import from a machine whose storage file did
+ * not carry one): that copy hashes on its account name instead, so the same
+ * person would otherwise show up as two accounts — one of them billed and one
+ * of them not.
+ */
+export function sameTraeAccount(
+  left: Pick<TraeCredential, 'edition' | 'userId' | 'accountName'>,
+  right: Pick<TraeCredential, 'edition' | 'userId' | 'accountName'>,
+): boolean {
+  if (left.edition !== right.edition) return false
+  if (left.userId !== '' && right.userId !== '') return left.userId === right.userId
+  return traeAccountId(left) === traeAccountId(right)
+}
+
+/**
  * The exact shape of an account id — sha256 hex sliced to 24 characters, which is
  * what {@link traeAccountId} emits and therefore the only string a request may
  * legitimately name.
@@ -375,7 +402,12 @@ function credentialOfStored(stored: unknown): TraeCredential | undefined {
   if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return undefined
   const record = stored as Record<string, unknown>
   const edition = record['edition']
-  if (edition !== 'cn' && edition !== 'sg' && edition !== 'solo' && edition !== 'solo-sg') return undefined
+  if (edition !== 'cn' && edition !== 'solo') return undefined
+  // A stored row carries the source it was written with. `web` is the only one
+  // that changes behaviour downstream (it owns its account against the desktop
+  // copy), so it is read back; every other row keeps the historical `dsh`
+  // label, including rows written before the field existed.
+  const source = record['source'] === 'web' ? 'web' : 'dsh'
   return normalizeTraeCredential({
     token: record['accessToken'], refreshToken: record['refreshToken'], userId: record['userId'], host: record['host'],
     userRegion: record['userRegion'],
@@ -383,7 +415,7 @@ function credentialOfStored(stored: unknown): TraeCredential | undefined {
       ? undefined
       : { ...record['accountName'] === undefined ? {} : { username: record['accountName'] }, ...record['tenantId'] === undefined ? {} : { tenant_id: record['tenantId'] } },
     expiredAt: record['expiresAtMs'], refreshExpiredAt: record['refreshExpiredAtMs'],
-  }, edition, 'dsh')
+  }, edition, source)
 }
 
 /**
@@ -419,6 +451,26 @@ function parseOwn(text: string): TraeCredential[] | undefined {
     return single === undefined ? undefined : [single]
   }
   return undefined
+}
+
+/**
+ * Read the plugin-owned copy, and ONLY that, without touching anything else.
+ *
+ * The account list the card shows MIRRORS the desktop sign-ins into this file
+ * on every read, which is the right behaviour for a UI and the wrong one for a
+ * diagnostic command: `dsh-trae-connect status` must not create a file, must
+ * not copy a desktop credential into it, and must not fail because the Trae
+ * app happens to be locked. So this reader only ever reads the file it is
+ * given, and reports what is in it — including nothing at all.
+ *
+ * A file this build cannot parse reads as EMPTY rather than throwing: the
+ * caller is reporting on a file, not repairing it, and the repair belongs to
+ * the writers that hold the lock.
+ */
+export async function readOwnCredentials(path: string): Promise<TraeCredential[]> {
+  const text = await readFile(path, 'utf8').catch(() => '')
+  if (text.trim() === '') return []
+  return parseOwn(text) ?? []
 }
 
 /**
@@ -630,7 +682,7 @@ export class TraeCredentialStore {
     if (this.region !== undefined) {
       return [traeOwnAuthPath(this.region), this.legacyOwnPath]
     }
-    return [this.legacyOwnPath, traeOwnAuthPath('cn'), traeOwnAuthPath('ai')]
+    return [this.legacyOwnPath, traeOwnAuthPath('cn')]
   }
 
   /**
@@ -891,8 +943,10 @@ export class TraeCredentialStore {
       region: assertSupportedRegion(regionOfCredential(credential)),
       // Every listed row is backed by a plugin copy (that is what `visible`
       // filters on), so the card names it as one: this store bills, refreshes,
-      // and deletes its copy, never the app's live login.
-      source: 'dsh' as const,
+      // and deletes its copy, never the app's live login. The one exception is
+      // a browser login, which is named as such — it did not come from a Trae
+      // app install, and saying otherwise would hide where the token lives.
+      source: credential.source === 'web' ? 'web' : 'dsh',
       tokenExpiresAtMs: credential.expiresAtMs,
       ...credential.refreshExpiresAtMs === undefined ? {} : { refreshExpiresAtMs: credential.refreshExpiresAtMs },
       // Exactly one row reads as `selected`, and it is the SAME account
@@ -1116,6 +1170,46 @@ export class TraeCredentialStore {
     return written
   }
 
+  /**
+   * Store the credential a BROWSER login produced.
+   *
+   * It replaces whatever this plugin held for the same account, and that is
+   * not a convenience: the web credential is bound to the plugin's own device
+   * identity, so it is the only copy the plugin can refresh (the refresh has to
+   * be signed with the same keypair the login sent). Keeping the previous copy
+   * would leave the account billing a token that cannot be renewed, and the
+   * failure would surface as `20403 Token device not match` — a message that
+   * points at the key instead of at the stale copy.
+   *
+   * The match is on the ACCOUNT, not merely on the account id: the id is a hash
+   * of edition + userId, so a stored copy that carries no userId (an older
+   * import) hashes differently and would survive as a second row for the same
+   * person.
+   *
+   * The new account becomes the bound one: the user just signed in to it, so
+   * the next request must bill it rather than keep billing whoever was bound
+   * before.
+   */
+  async importWebCredential(credential: Omit<TraeCredential, 'source'>): Promise<string> {
+    const ownPath = this.ownAuthPath()
+    const stored: TraeCredential = { ...credential, source: 'web' }
+    const id = traeAccountId(stored)
+    await withFileLock(ownPath, async () => {
+      const existing = await this.readOwnForMerge(ownPath)
+      if (existing === undefined) return
+      const byId = new Map<string, TraeCredential>()
+      for (const item of existing) {
+        if (sameTraeAccount(item, stored)) continue
+        byId.set(traeAccountId(item), item)
+      }
+      byId.set(id, stored)
+      await writeOwn(ownPath, [...byId.values()])
+    })
+    this.accountId = id
+    this.inflight = undefined
+    return id
+  }
+
   async resolve(): Promise<TraeCredential> {
     const credential = await this.current()
     if (credential === undefined) {
@@ -1153,12 +1247,12 @@ export class TraeCredentialStore {
    * RESOLVE and reports their display identity; nothing here is selectable,
    * billable, or sent anywhere.
    *
-   * Scoped to the international bucket: a US install is an international
-   * install, so only the `ai` panel (and an unscoped diagnostic store) can be
-   * the one missing an account because of it.
+   * Not scoped by bucket: this build serves exactly one bucket (the domestic
+   * CN one), so a foreign credential can be missing an account in EVERY
+   * store. Naming it is what lets the signed-out panel explain itself
+   * instead of showing an empty account list.
    */
   async unsupportedCredentials(): Promise<TraeUnsupportedCredential[]> {
-    if (this.region !== undefined && this.region !== 'ai') return []
     const found = new Map<string, TraeUnsupportedCredential>()
     const consider = (credential: TraeCredential): void => {
       const region = regionOfCredential(credential)
@@ -1396,6 +1490,21 @@ export class TraeCredentialStore {
       if (!this.matchesRegion(credential)) return
       const id = traeAccountId(credential)
       const incumbent = byAccount.get(id)
+      // A browser login OWNS its account.
+      //
+      // The web credential is bound to the plugin's own device identity, so it
+      // is the one copy that can always be refreshed; the desktop copy belongs
+      // to the Trae app's device. Keeping the desktop copy because its token
+      // happens to expire later would silently hand the account back to the
+      // app — and the plugin's own refresh, signed with the web identity,
+      // would then be refused with `20403 Token device not match`. So the web
+      // copy wins outright, and only the web-vs-web case falls through to the
+      // "later expiry wins" rule below.
+      if (incumbent?.source === 'web' && credential.source !== 'web') return
+      if (credential.source === 'web' && incumbent?.source !== 'web') {
+        byAccount.set(id, credential)
+        return
+      }
       if (incumbent === undefined || credential.expiresAtMs > incumbent.expiresAtMs) byAccount.set(id, credential)
     }
     for (const credential of desktop) consider(credential)
@@ -1592,7 +1701,12 @@ export class TraeCredentialStore {
         expiresAtMs: outcome.expiresAtMs,
         ...outcome.refreshExpiresAtMs === undefined ? {} : { refreshExpiresAtMs: outcome.refreshExpiresAtMs },
         ...outcome.host === undefined ? {} : { host: outcome.host },
-        source: 'dsh',
+        // A web credential stays a web credential across a refresh: its refresh
+        // was signed with the plugin's own device identity, and the next one
+        // has to be signed with the same one. Relabelling it `dsh` would make
+        // the next refresh pick the desktop app's device instead, and the
+        // service would answer `20403 Token device not match`.
+        source: credential.source === 'web' ? 'web' : 'dsh',
       }
       const ownPath = this.ownAuthPath()
       await withFileLock(ownPath, async () => {

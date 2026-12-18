@@ -206,16 +206,19 @@ describe('the model label in the host picker', () => {
     expect(calls[0]).toContain('region=cn')
   })
 
-  it('asks for the ENTERPRISE panel\'s roster on the enterprise provider', async () => {
+  it('asks for NO roster at all on a provider id this build does not serve', async () => {
+    // CN-only: `trae-enterprise` and `trae-global` are recognised as foreign but
+    // never served, so their rows take the host-fallback branch. The invariant
+    // worth pinning is the COST of that branch: a foreign row must issue no read
+    // — one open menu can hold twenty of them, and a fetch per row would turn
+    // the picker into a stampede against a route this build cannot serve.
     const calls = stubUsage([{ id: 'model-a', name: 'GLM-5 · x0.30' }])
 
     render(<TraeModelLabel {...props('trae-enterprise', 'GLM-5 · x0.30')} />)
 
-    await waitFor(() => { expect(calls).toHaveLength(1) })
-    // Enterprise shares the CN credential but bills a different pool and serves
-    // a different roster: asking for `cn` would paint one roster's promotions on
-    // the other's models.
-    expect(calls[0]).toContain('region=enterprise')
+    // Give any would-be read a chance to fire before asserting none did.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(calls).toHaveLength(0)
   })
 
   it('draws no badge when the rule names a discount with no price behind it', async () => {

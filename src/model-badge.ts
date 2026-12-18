@@ -15,7 +15,7 @@
  * drops the key and every row renders exactly as before. See `src/adapter.ts`
  * for the conditional-spread that keeps this file compiling there.
  *
- * @module dsh-connect-trae/model-badge
+ * @module dsh-trae-connect/model-badge
  */
 
 import {

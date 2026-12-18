@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TraeUsageClient, type TraeUsageOptions } from '../src/usage.ts'
+import { TraeUnsupportedRegionError } from '../src/region.ts'
 import type { TraeCredential } from '../src/auth.ts'
 
 const credential: TraeCredential = {
@@ -163,14 +164,16 @@ describe('TraeUsageClient', () => {
     expect(seen[1]?.['x-device-id']).toBeUndefined()
   })
 
-  it('refuses to claim on the international region', async () => {
+  it('refuses a foreign credential before claiming a check-in', async () => {
     // The `/trae/api/v2/ug/*` family does not exist on the ai gateways, so the
-    // client refuses before spending a request on a known 404.
+    // client refuses before spending a request on a known 404. The refusal is
+    // now the typed unsupported-region error, raised by region resolution
+    // rather than by a CN-only guard with its own wording.
     const client = new TraeUsageClient({
-      credential: async () => ({ ...credential, edition: 'sg' as const, host: 'https://api-sg-central.trae.ai' }),
+      credential: async () => ({ ...credential, host: 'https://api-sg-central.trae.ai' }),
       fetchImpl: async () => { throw new Error('should not fetch') },
     })
-    await expect(client.claimCheckin()).rejects.toThrow(/only available for the CN region/)
+    await expect(client.claimCheckin()).rejects.toBeInstanceOf(TraeUnsupportedRegionError)
   })
 
   it('parses activity rules', async () => {
@@ -219,72 +222,39 @@ describe('TraeUsageClient', () => {
 describe('region-scoped usage surface', () => {
   const intlCredential: TraeCredential = {
     accessToken: 'token', userId: 'intl-uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-    expiresAtMs: Date.now() + 86_400_000, edition: 'solo-sg', source: 'desktop',
+    expiresAtMs: Date.now() + 86_400_000, edition: 'solo', source: 'desktop',
   }
 
-  it('reads the ai subscription status from its own gateway and parses it', async () => {
-    const urls: string[] = []
-    const origins: string[] = []
-    const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input)
-      urls.push(url)
-      origins.push(((init?.headers as Record<string, string>)['Origin']) ?? '')
-      return new Response(JSON.stringify({
-        is_dollar_usage_billing: true, has_package: true, is_pay_freshman_v2: true,
-        trial_status: { is_in_trial: true, trial_end_time: 1789000000000 },
-        enable_solo_lite: true, enable_solo_builder: false, enable_solo_coder: true, enable_solo_web: false,
-        solo_fission_start_time: 1755000000000, solo_fission_expire_time: 1798000000000, solo_fission_max_usage: 30,
-        user_pay_identity: 5, user_pay_identity_str: 'Pro',
-      }), { status: 200 })
-    }
-    const client = new TraeUsageClient({ credential: async () => intlCredential, fetchImpl })
-    const status = await client.payStatus()
-    expect(urls).toEqual(['https://growsg-normal.trae.ai/trae/api/v1/pay/ide_user_pay_status'])
-    expect(origins).toEqual(['https://www.trae.ai'])
-    expect(status).toMatchObject({
-      isDollarUsageBilling: true, hasPackage: true, isPayFreshman: true,
-      inTrial: true, trialEndTimeMs: 1789000000000,
-      enableSoloLite: true, enableSoloBuilder: false, enableSoloCoder: true, enableSoloWeb: false,
-      fission: { startTimeMs: 1755000000000, expireTimeMs: 1798000000000, maxUsage: 30 },
-      payIdentity: 5, payIdentityStr: 'Pro',
-    })
-  })
-
-  // Issue #19: the authoritative tier lives in `user_pay_identity` /
-  // `user_pay_identity_str`, which this client used to drop entirely. A member
-  // on a plan whose package row is absent rendered as "No active package".
-  it('preserves the plan identity separately from has_package', async () => {
-    const payload = {
-      has_package: false, is_dollar_usage_billing: true,
-      user_pay_identity: 0, user_pay_identity_str: 'Free',
-    }
+  // The pay view was read from `ide_user_pay_status` on the international
+  // gateway. This build serves CN only, so the method refuses locally and no
+  // request is built: the contract stays on the class, the wire path is gone.
+  it('refuses the pay view for a CN credential without fetching', async () => {
+    let called = 0
     const client = new TraeUsageClient({
-      credential: async () => intlCredential,
-      fetchImpl: async () => new Response(JSON.stringify(payload), { status: 200 }),
+      credential: async () => credential,
+      fetchImpl: async () => { called += 1; throw new Error('should not fetch') },
     })
-    expect(await client.payStatus()).toMatchObject({ hasPackage: false, payIdentity: 0, payIdentityStr: 'Free' })
-  })
-
-  it('omits the plan identity when the upstream does not carry it', async () => {
-    const client = new TraeUsageClient({
-      credential: async () => intlCredential,
-      fetchImpl: async () => new Response(JSON.stringify({ has_package: true, user_pay_identity_str: '   ' }), { status: 200 }),
-    })
-    const status = await client.payStatus()
-    expect(status.hasPackage).toBe(true)
-    expect(status.payIdentity).toBeUndefined()
-    expect(status.payIdentityStr).toBeUndefined()
-  })
-
-  it('guards the CN-only Work-credit methods with a diagnosable error on ai', async () => {
-    const client = new TraeUsageClient({ credential: async () => intlCredential, fetchImpl: async () => { throw new Error('should not fetch') } })
-    await expect(client.snapshot()).rejects.toThrow(/only available for the CN region/)
-    await expect(client.checkinStatus()).rejects.toThrow(/only available for the CN region/)
-    await expect(client.activities()).rejects.toThrow(/only available for the CN region/)
-  })
-
-  it('guards payStatus for CN credentials', async () => {
-    const client = new TraeUsageClient({ credential: async () => credential, fetchImpl: async () => { throw new Error('should not fetch') } })
     await expect(client.payStatus()).rejects.toThrow(/only available for the international/)
+    expect(called).toBe(0)
+  })
+
+  it('refuses a foreign credential with the typed unsupported-region error', async () => {
+    // Region resolution runs before the generic refusal, so the caller can tell
+    // "this account is out of scope" (issue #66) from "this build dropped the
+    // call" — and neither one spends a request.
+    let called = 0
+    const client = new TraeUsageClient({
+      credential: async () => intlCredential,
+      fetchImpl: async () => { called += 1; throw new Error('should not fetch') },
+    })
+    await expect(client.payStatus()).rejects.toBeInstanceOf(TraeUnsupportedRegionError)
+    expect(called).toBe(0)
+  })
+
+  it('guards the CN-only Work-credit methods on a foreign credential', async () => {
+    const client = new TraeUsageClient({ credential: async () => intlCredential, fetchImpl: async () => { throw new Error('should not fetch') } })
+    await expect(client.snapshot()).rejects.toBeInstanceOf(TraeUnsupportedRegionError)
+    await expect(client.checkinStatus()).rejects.toBeInstanceOf(TraeUnsupportedRegionError)
+    await expect(client.activities()).rejects.toBeInstanceOf(TraeUnsupportedRegionError)
   })
 })

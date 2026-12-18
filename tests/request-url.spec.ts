@@ -10,20 +10,20 @@
  *
  * ```
  * connect() to unix:/var/run/trim_photos.sock failed (111: Connection refused)
- *   request: "POST /plugins/dsh-connect-trae/transfer?region=cn&action=preview"
+ *   request: "POST /plugins/dsh-trae-connect/transfer?region=cn&action=preview"
  * ```
  *
  * The card's `response.json()` then throws `Unexpected token '<'`. DSH itself
  * resolves its own API paths against `document.baseURI`; these tests pin the
  * plugin's equivalent, with the base injected so they run in Node.
  *
- * @module dsh-connect-trae/tests/request-url
+ * @module dsh-trae-connect/tests/request-url
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolveRequestUrl } from '../src/client/request-url.ts'
 
-const PATH = '/plugins/dsh-connect-trae/transfer?region=cn&action=preview'
+const PATH = '/plugins/dsh-trae-connect/transfer?region=cn&action=preview'
 
 describe('resolveRequestUrl', () => {
   it('leaves the path unchanged at the site root (direct / desktop deployment)', () => {
@@ -35,7 +35,7 @@ describe('resolveRequestUrl', () => {
 
   it('prepends a gateway sub-path when DSH is mounted under one', () => {
     expect(resolveRequestUrl(PATH, 'https://nas.example:2639/app/Harness/dsh/'))
-      .toBe('/app/Harness/dsh/plugins/dsh-connect-trae/transfer?region=cn&action=preview')
+      .toBe('/app/Harness/dsh/plugins/dsh-trae-connect/transfer?region=cn&action=preview')
   })
 
   it('keeps query strings and never changes the origin', () => {
@@ -113,7 +113,7 @@ describe('every client fetch of a plugin route goes through resolveRequestUrl', 
     // Every route constant in this module is exported under `TRAE_*_PATH`.
     expect(declarations.length).toBeGreaterThanOrEqual(9)
     for (const { name, value } of declarations) {
-      expect(value, `${name} must stay absolute`).toMatch(/^\/plugins\/dsh-connect-trae\//u)
+      expect(value, `${name} must stay absolute`).toMatch(/^\/plugins\/dsh-trae-connect\//u)
     }
     // And the bridge module must stay free of the browser helper. Checked
     // against the code only: the word "document" is ordinary prose in that

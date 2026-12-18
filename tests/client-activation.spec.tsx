@@ -12,7 +12,7 @@ import { resetSidebarPanelWanted, setSidebarPanelWanted } from '../src/client/pa
  * line `settingsScope` does not exist, so the entry's `inject` declaration kept
  * its fiber in `PENDING` forever — the plugin's browser half never ran, and the
  * user saw `web boot: 1 entry did not activate` /
- * `dsh-connect-trae: pending (waiting for service: settingsScope)`.
+ * `dsh-trae-connect: pending (waiting for service: settingsScope)`.
  *
  * `tests/client-fallback.spec.ts` cannot catch that: it mirrors the entry's
  * body by hand, so it exercises the IDEAS but never the real `inject` array.
@@ -69,14 +69,14 @@ class Locale extends Service {
 
 /**
  * The 0.1.7 settings surface: `configForms`, and NO `settingsScope`. The
- * mirror serves the patch-id namespace `dsh-connect-trae` — the shape the real
+ * mirror serves the patch-id namespace `dsh-trae-connect` — the shape the real
  * host reports (SettingsForms keys namespaces by `entry.options.id`, which the
  * include-wrapped loader keeps WITHOUT the `include:` prefix). A mutable
  * namespace list models the mirror gaining the entry after the client applied.
  */
 class ConfigForms extends Service {
   readonly requested: string[] = []
-  namespaces: { ns: string }[] = [{ ns: 'dsh-connect-trae' }]
+  namespaces: { ns: string }[] = [{ ns: 'dsh-trae-connect' }]
   private readonly listeners = new Set<() => void>()
   constructor(owner: Context) { super(owner, 'configForms') }
   describe(): {
@@ -163,9 +163,9 @@ describe('client entry activation on 0.1.7', () => {
     // registry takes it as. Scoped to the two credit seats on purpose: the
     // model-label slot is a third `conversation.*` registration with no id.
     const pointSlots = slots.registrations.filter(entry =>
-      entry.key === 'dsh-connect-trae-composer-points' || entry.key === 'dsh-connect-trae-stats-points')
-    expect(pointSlots.map(entry => entry.key)).toEqual(['dsh-connect-trae-composer-points', 'dsh-connect-trae-stats-points'])
-    expect(forms.requested).toEqual(['dsh-connect-trae'])
+      entry.key === 'dsh-trae-connect-composer-points' || entry.key === 'dsh-trae-connect-stats-points')
+    expect(pointSlots.map(entry => entry.key)).toEqual(['dsh-trae-connect-composer-points', 'dsh-trae-connect-stats-points'])
+    expect(forms.requested).toEqual(['dsh-trae-connect'])
     expect(errors).toHaveLength(0)
 
     spy.mockRestore()
@@ -191,9 +191,9 @@ describe('client entry activation on 0.1.7', () => {
     expect(forms.requested).toEqual([])
 
     // The host describe now reports the entry; the mirror notifies.
-    forms.namespaces = [{ ns: 'dsh-connect-trae' }]
+    forms.namespaces = [{ ns: 'dsh-trae-connect' }]
     forms.publish()
-    await vi.waitFor(() => { expect(forms.requested).toEqual(['dsh-connect-trae']) })
+    await vi.waitFor(() => { expect(forms.requested).toEqual(['dsh-trae-connect']) })
 
     expect(errors).toHaveLength(0)
 
@@ -208,7 +208,7 @@ describe('client entry activation on 0.1.7', () => {
    * later declaration pass, and surfaced as
    *
    *   Uncaught Error: single slot "conversation.input.model.label" already has
-   *   a registration at priority 0 (registered by dsh-connect-trae-client)
+   *   a registration at priority 0 (registered by dsh-trae-connect-client)
    *
    * — the plugin colliding with ITSELF. Two independent fixes are pinned here,
    * because either one alone leaves the other failure mode reachable:
@@ -359,8 +359,8 @@ describe('client entry activation on 0.1.7', () => {
     setSidebarPanelWanted(true)
     await vi.waitFor(() => { expect(panelEntries().length).toBe(2) })
     expect(panelEntries()).toEqual([
-      { name: 'sidebar.panellist', key: 'dsh-connect-trae' },
-      { name: 'main', key: 'dsh-connect-trae' },
+      { name: 'sidebar.panellist', key: 'dsh-trae-connect' },
+      { name: 'main', key: 'dsh-trae-connect' },
     ])
 
     // And back off again: the entry disposes rather than hiding.

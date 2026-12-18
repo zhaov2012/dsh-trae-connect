@@ -74,7 +74,7 @@
  * (first) section instead of this plugin's — silently, since an unknown id is
  * not an error to the store.
  */
-export const TRAE_SETTINGS_ID = 'dsh-connect-trae'
+export const TRAE_SETTINGS_ID = 'dsh-trae-connect'
 
 /** The shipped slot whose store seat is the settings shell's state handle. */
 export const SETTINGS_SLOT = 'sidebar.settings'
@@ -177,7 +177,7 @@ function defaultSchedule(run: () => void, ms: number): void {
 /**
  * Find the settings nav row whose label is this plugin's.
  *
- * Trimmed equality, not `includes`: 「dsh-connect-trae」 is a SUBSTRING of
+ * Trimmed equality, not `includes`: 「dsh-trae-connect」 is a SUBSTRING of
  * nothing here, but 「模型」 is a substring of 「模型与预设」 on a differently
  * worded shell, and a loose match would click the wrong row.
  */

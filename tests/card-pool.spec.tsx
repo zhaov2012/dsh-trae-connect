@@ -406,14 +406,16 @@ describe('AccountPool card section', () => {
     expect(row.querySelector('.dsm-trae-pool-dot-ghost')).toBeTruthy()
   })
 
-  it('names the copy FILE, so "the plugin has a real copy" is checkable', () => {
-    // The recurring complaint is "there is no actual copy file, it just follows
-    // the app". Naming the path and the count is the only answer a user can
-    // verify without trusting the card.
+  it('no longer renders the folded reference block', () => {
+    // The 「账号副本与保存规则」 fold was removed on purpose: the copy path, the
+    // save note and the delete explainer were a wall of prose between the user
+    // and the two controls that matter. The card now says the same things where
+    // the user meets them (the delete hint names the app to quit), and the pool
+    // document still carries `copies` for the Host — it is simply not rendered.
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
     renderPool(basePool({ copies: { path: '/Users/x/.dsh/.trae-auth.cn.json', count: 2 } }), scope)
-    const line = within(poolSection()).getByText(/\/Users\/x\/\.dsh\/\.trae-auth\.cn\.json/)
-    expect(line.textContent).toContain('2')
+    expect(within(poolSection()).queryByText(/\/Users\/x\/\.dsh\/\.trae-auth\.cn\.json/)).toBeNull()
+    expect(poolSection().querySelector('details')).toBeNull()
   })
 
   it('checkbox toggles the draft and marks dirty; saving writes regions via scope.set and clears dirty', async () => {
@@ -778,8 +780,10 @@ describe('the destructive delete action', () => {
 
   it('tells the user which app to quit when a running Trae blocks the delete', async () => {
     // A running Trae holds storage.json in memory and flushes it back on exit, so
-    // the Host refuses rather than rewriting a file that will be reverted. The card
-    // must name the app and NOT log a deletion or touch the settings membership.
+    // the Host refuses to rewrite the APP's file. The plugin's OWN copy is still
+    // erased, so the row leaves the pool: the card must name the app, rewrite the
+    // membership and re-read the list, or the row would sit there until the user
+    // reopened the panel.
     const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
     const refreshed = vi.fn()
     renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
@@ -795,12 +799,15 @@ describe('the destructive delete action', () => {
     })
     // The actionable sentence is on the card, naming the app the user must quit.
     expect(screen.getByText('row.poolDeleteAppRunning:{"accountName":"AccA","apps":"row.editionCn"}')).toBeTruthy()
-    // Nothing was deleted, so no success line and no sign-out guidance.
+    // The Trae-side login is still there, so no success line.
     expect(screen.queryByText(/row\.poolRowDeleted:/)).toBeNull()
     expect(screen.queryByText(/row\.poolDeleteStillSigned/)).toBeNull()
-    // The settings membership was not rewritten and no refresh was requested.
-    expect(calls).toHaveLength(0)
-    expect(refreshed).not.toHaveBeenCalled()
+    // The plugin's copy is gone, so the membership was rewritten (the account
+    // cannot come back as a ghost) and the list was re-read.
+    await waitFor(() => { expect(calls.length).toBe(1) })
+    const written = calls[0]!.value as { cn?: { pool?: { memberAccountIds?: string[] } } }
+    expect(written.cn?.pool?.memberAccountIds).toEqual(['acc-b'])
+    expect(refreshed).toHaveBeenCalled()
   })
 
   it('leaves an unsaved switch edit alone when an in-row delete persists the membership', async () => {
@@ -933,18 +940,84 @@ describe('the destructive delete action', () => {
     })
   })
 
-  it('reports an unconfirmed delete instead of pretending it landed', async () => {
-    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
-    renderPool(basePool({ deleteSupported: true }), scope)
+  it('treats a delete the Host did not confirm as "the copy is gone, the account is still signed in"', async () => {
+    // `hadCopy` is ABSENT — a Host that predates the field. The card falls back
+    // to the generic wording instead of guessing, and the row still leaves the
+    // pool: the saved membership is the only thing that could bring it back.
+    const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
+    const refreshed = vi.fn()
+    renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ accountId: 'acc-a', deleted: false, stillSignedIn: true }), { status: 200 })))
 
     fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
 
     await waitFor(() => {
-      expect(screen.getByText('row.poolRowDeleteError:{"accountName":"AccA","message":"row.poolRowDeleteFailed"}')).toBeTruthy()
+      expect(screen.getByText('row.accountDeleteRemovedButStillSignedIn:{"accountName":"AccA"}')).toBeTruthy()
     })
     expect(screen.queryByText('row.poolRowDeleted:{"accountName":"AccA"}')).toBeNull()
+    await waitFor(() => { expect(calls.length).toBe(1) })
+    expect(refreshed).toHaveBeenCalled()
+  })
+
+  it('removes the row and says what is left when the account is still signed in to Trae', async () => {
+    // The Host erased the plugin's copy but the Trae app still holds the login,
+    // so `deleted` is false. The row must LEAVE the pool — the saved membership
+    // is the only thing that could bring it back as a ghost — and the list must
+    // be re-read, or the row would sit there until the user reopened the panel.
+    const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const refreshed = vi.fn()
+    renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({
+        accountId: 'acc-a', deleted: false, stillSignedIn: true, hadCopy: true, blockedApps: [], signedOutApps: [],
+      }), { status: 200 })))
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+
+    // The membership was rewritten, so the account cannot come back as a ghost.
+    await waitFor(() => { expect(calls.length).toBe(1) })
+    const written = calls[0]!.value as { cn?: { pool?: { memberAccountIds?: string[] } } }
+    expect(written.cn?.pool?.memberAccountIds).toEqual(['acc-b'])
+    // The list was re-read, so the row is gone without reopening the panel.
+    expect(refreshed).toHaveBeenCalled()
+    // The user is told what is left: the account is still signed in to Trae.
+    await waitFor(() => {
+      expect(screen.getByText('row.accountDeleteRemovedButStillSignedIn:{"accountName":"AccA"}')).toBeTruthy()
+    })
+    expect(screen.queryByText('row.poolRowDeleted:{"accountName":"AccA"}')).toBeNull()
+  })
+
+  it('refreshes after a confirmed delete and claims no sign-out hint', async () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const refreshed = vi.fn()
+    renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({
+        accountId: 'acc-a', deleted: true, stillSignedIn: false, hadCopy: true, blockedApps: [], signedOutApps: [],
+      }), { status: 200 })))
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+
+    await waitFor(() => { expect(refreshed).toHaveBeenCalled() })
+    expect(screen.queryByText(/accountDeleteRemovedButStillSignedIn/)).toBeNull()
+    expect(screen.queryByText(/poolDeleteStillSigned/)).toBeNull()
+  })
+
+  it('does not refresh when the delete request itself fails', async () => {
+    // A request that never reached the Host leaves the list as it was: there is
+    // nothing new to show, and a refresh would only repaint the same rows.
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const refreshed = vi.fn()
+    renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down') }))
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+
+    await waitFor(() => {
+      expect(screen.getByText('row.poolRowDeleteError:{"accountName":"AccA","message":"network down"}')).toBeTruthy()
+    })
+    expect(refreshed).not.toHaveBeenCalled()
   })
 })
 

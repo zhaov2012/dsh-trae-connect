@@ -29,6 +29,7 @@
 import { describe, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { DEMO_NICKNAME, DEMO_NUMERIC_ID } from './demo-accounts.ts'
+import { PLUGIN_VERSION } from '../src/version.ts'
 
 /** A small CN catalog: enough rows to see the table, few enough to stay readable. */
 function catalog(): Record<string, unknown>[] {
@@ -53,6 +54,9 @@ function usageDocument(): Record<string, unknown> {
     region: 'cn',
     enabled: true,
     sidebarPanelEnabled: true,
+    // Without this the card paints the "plugin files updated, host still old"
+    // banner over the top of the shot — a fixture artifact, not a product state.
+    runtimeVersion: PLUGIN_VERSION,
     accounts: [
       { id: 'account-1', accountName: DEMO_NUMERIC_ID, edition: 'cn', region: 'cn', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
       { id: 'account-2', accountName: DEMO_NICKNAME, edition: 'solo', region: 'cn', source: 'cli', tokenExpiresAtMs: Date.now() + 7_200_000, selected: false },
@@ -148,7 +152,20 @@ describe('page shot', () => {
     }
 
     const originalFetch = globalThis.fetch
-    globalThis.fetch = (async () => new Response(JSON.stringify(usageDocument()), { status: 200 })) as typeof globalThis.fetch
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('account-status')) {
+        const id = /accountId=([^&]+)/.exec(url)?.[1] ?? 'account-1'
+        // A row without `credits` paints no figure at all, so the 额度 column
+        // would photograph as a blank column — a fixture gap, not a product state.
+        return new Response(JSON.stringify({
+          id: decodeURIComponent(id),
+          credits: { total: 9_600, consumed: 3_141.28, available: 6_458.72, workAvailable: 0, generalAvailable: id === 'account-1' ? 96.42 : 412 },
+          checkin: { checkedIn: false, didCheckedIn: false, credits: 150, enabled: true },
+        }), { status: 200 })
+      }
+      return new Response(JSON.stringify(usageDocument()), { status: 200 })
+    }) as typeof globalThis.fetch
     const { container } = render(
       React.createElement(TraeUsageCard as never, {
         t,
@@ -157,8 +174,10 @@ describe('page shot', () => {
         backToConversation: () => {},
       }),
     )
-    // The usage read is a promise chain: let it land before dumping markup.
-    await new Promise(resolve => setTimeout(resolve, 60))
+    // The usage read is a promise chain, and each account row's own status is a
+    // second read after it: one tick is not enough, and a shot taken too early
+    // photographs the 额度 column empty.
+    await new Promise(resolve => setTimeout(resolve, 250))
     globalThis.fetch = originalFetch
 
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>${TOKENS}\n${TRAE_CARD_CSS.replace(/<\/style/gi, '<\\/style')}</style></head><body><div class="pane">${container.innerHTML}</div></body></html>`

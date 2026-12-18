@@ -54,9 +54,6 @@ describe('1. the channel priority is the region’s own wire order', () => {
     ])
   })
 
-  it('drops the CN-only code channel on the international side', () => {
-    expect(TRAE_CHANNEL_PRIORITY.ai).not.toContain('solo_coder')
-  })
 })
 
 describe('2. orderTraeModels', () => {
@@ -95,13 +92,6 @@ describe('2. orderTraeModels', () => {
   it('puts an unknown channel after every known one, and before the channel-less rows', () => {
     const rows = [row('none'), row('stray', 'builder_v3'), row('coder', 'solo_coder')]
     expect(orderTraeModels(rows, 'cn').map(model => model.name)).toEqual(['coder', 'stray', 'none'])
-  })
-
-  it('treats a channel the REGION does not call through as unknown', () => {
-    // `solo_coder` is CN-only; on the international side it is a stray name, so
-    // it must not jump ahead of chat_v3.
-    const rows = [row('coder', 'solo_coder'), row('chat', 'chat_v3')]
-    expect(orderTraeModels(rows, 'ai').map(model => model.name)).toEqual(['chat', 'coder'])
   })
 
   it('is independent of arrival order — the same set always gives the same list', () => {
@@ -240,19 +230,10 @@ describe('6. the view scope separates normal chat channels from specialist ones'
     expect(scoped).not.toBe(rows)
   })
 
-  it('judges the same rows differently per region', () => {
-    // `ai` has no `solo_coder` in its priority list at all, so a coder row is not
-    // a normal chat row there either — but the rule is still "is it a common
-    // channel", not "is it known".
-    expect(TRAE_COMMON_FUNCTIONS.ai).not.toContain('solo_coder')
-    expect(traeModelInView({ id: 'x', name: 'x', wireFunction: 'solo_coder' }, 'common', 'ai')).toBe(false)
-    expect(traeModelInView({ id: 'x', name: 'x', wireFunction: 'solo_work_remote' }, 'common', 'ai')).toBe(true)
-  })
-
   it('keeps every common function inside the region’s own priority list', () => {
     // An invariant, not a tautology: "common" means "the region calls this
     // channel", so a typo here would silently empty the default view.
-    for (const region of ['cn', 'ai'] as const) {
+    for (const region of ['cn'] as const) {
       for (const fn of TRAE_COMMON_FUNCTIONS[region]) {
         expect(TRAE_CHANNEL_PRIORITY[region]).toContain(fn)
       }

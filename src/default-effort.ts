@@ -38,7 +38,7 @@
  * The user's explicit choice > the level upstream declares > this model's own
  * middle tier.
  *
- * @module dsh-connect-trae/default-effort
+ * @module dsh-trae-connect/default-effort
  */
 
 import { TRAE_REASONING_EFFORTS, type TraeReasoningEffort } from './reasoning.ts'

@@ -240,46 +240,32 @@ describe('ComposerPointsGate provider scoping', () => {
     expect(calls[0]).toBe(withTraeRegion(TRAE_USAGE_PATH, 'cn'))
   })
 
-  it('shows the PLAN for the INTERNATIONAL provider, not a balance', async () => {
-    // The ai side is subscription-based: its usage document carries `payStatus`
-    // and never `credits`. The readout used to render NOTHING here, which is the
-    // asymmetry a user reported — while an international model was selected the
-    // whole readout vanished. It now shows what that side actually has.
+  it('renders nothing for the INTERNATIONAL provider, and fetches nothing', () => {
+    // CN-ONLY: this used to assert the opposite — select `trae-global`, get the
+    // plan name read out of the AI region's `payStatus`. Both that region and
+    // the subscription read are gone, so `trae-global` is now simply a provider
+    // this build does not serve: the readout must decline rather than read a
+    // foreign document. The switch is deliberately ON, so the case cannot pass
+    // for the wrong reason (a switched-off gate renders nothing either).
     const calls: string[] = []
     vi.stubGlobal('fetch', async (input: string | URL | Request) => {
-      const url = String(input)
-      calls.push(url)
-      return new Response(JSON.stringify({
-        status: 'signed-in',
-        accountId: 'ai-1',
-        accountName: 'demo-user',
-        tokenExpiresAtMs: Date.now() + 3_600_000,
-        region: 'ai',
-        accounts: [
-          { id: 'ai-1', accountName: 'demo-user', edition: 'sg', region: 'ai', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
-        ],
-        models: [],
-        enabledModelIds: [],
-        payStatus: { isDollarUsageBilling: true, hasPackage: false, inTrial: false, trialEndTimeMs: 0, payIdentity: 5, payIdentityStr: 'Pro' },
-      }), { status: 200 })
+      calls.push(String(input))
+      return new Response(JSON.stringify({ status: 'signed-out' }), { status: 200 })
     })
     const { scope } = makeScope(true)
-    render(
+    const { container } = render(
       <ComposerPointsGate
         t={t}
         settingsScope={scope as never}
         useProjection={() => ({ lastUsed: { provider: 'trae-global' } })}
       />,
     )
-    // The plan name, under the INTERNATIONAL product label — not "Trae CN".
-    await waitFor(() => { expect(screen.getByText(/composer\.pointsGlobal/)).toBeTruthy() })
-    expect(screen.getByText(/Pro/)).toBeTruthy()
-    // And it read the AI region's document, not the CN one.
-    expect(calls[0]).toBe(withTraeRegion(TRAE_USAGE_PATH, 'ai'))
+    expect(container.innerHTML).toBe('')
+    expect(calls).toHaveLength(0)
   })
 
-  it('owns BOTH provider routes, one per region', () => {
-    expect(TRAE_COMPOSER_PROVIDERS).toEqual({ 'trae': 'cn', 'trae-global': 'ai' })
+  it('owns exactly one provider route, because there is one region', () => {
+    expect(TRAE_COMPOSER_PROVIDERS).toEqual({ 'trae': 'cn' })
   })
 })
 

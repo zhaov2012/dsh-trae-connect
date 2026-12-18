@@ -1,5 +1,131 @@
 # Changelog
 
+## 4.20.0 (2026-12-18)
+
+### Features
+
+#### 网页登录：没装 TRAE 桌面端也能登录、跑 TRAE 模型
+
+**症状。** 插件此前只认两条凭据来源：TRAE 桌面端（Electron）的 `storage.json`，和 Trae CLI 写的裸 JWT。机器上两样都没有时，账号池是空的——模型目录拉不出来、对话全失败，而插件给不出第二条路。
+
+**做法。** TRAE 的凭据流本质是浏览器 OAuth（authorization code + PKCE），桌面端只是这套流程的 Electron 外壳。于是补第三条路：面板里点「网页登录」→ 宿主拼出授权 URL → 用户在浏览器里按「授权」→ 回调带着 code 回到本机。
+
+两条回调路径同时兜住，因为每条都会对某个人失效：
+
+- **回环端口**：浏览器开在跑 DSH 的机器上时，code 回到 `127.0.0.1` 的监听端口，宿主自己收尾；连绑 3 个端口都失败就退回手动（`TRAE_WEB_CALLBACK_PORT_ATTEMPTS = 3` → `TRAE_WEB_MANUAL_CALLBACK_PORT = 54932`）。
+- **手动贴回调**：无头机、SSH、浏览器在另一台机器、端口被占——把浏览器落地的那个带 code 的 URL 贴回来就够。
+
+卡片全程拿不到 token：宿主路由只回「这次尝试的状态 + 账号名」，凭据留在宿主库里，和其它登录路径一个待遇。
+
+**凭据落库。** 新增来源 `web`，写进插件自有文件 `.trae-auth.<region>.json`（`{ version: 2, credentials: [...] }`，原子写），不动桌面端的 `storage.json`。同一 userId 已有桌面端记录时按用户裁决「以网页登录为准」覆盖旧记录，账号池里只剩一条、来源标「网页登录」。
+
+**过期能续。** 网页设备身份持久化在 `.trae-web-identity.json`（`TRAE_WEB_IDENTITY_FILENAME`）；access token 过期后 refresh 走「当前契约（带签名）优先、旧契约回退」，其中 `credential.source === 'web'` 改用网页设备身份自签 DeviceProof，其余来源仍走桌面端设备身份。所以不装桌面端也能自动续期，不必再走一遍浏览器授权。
+
+**签到。** 签到沿用网页 deviceId（用户裁决：保持现状），网页账号与桌面端账号各领各的一次，不合并。
+
+**样式与守卫。** 面板新增 12 个 `dsm-trae-web-login-*` 类（容器/标签/标题/提示/操作区/待授权子块/说明/URL 字段标签/URL 字段/链接/成功/失败），补齐 CSS 并由 `tests/card-styles.spec.tsx` 钉住：一条把控件推到 pending 相位后走 DOM 断言（jsdom 没有层叠，类名被改名但样式掉了的行为测试一样绿），另一条把 12 个类逐个对到样式表（成功/失败两行只在终态出现，DOM 走不到，所以按名字点名）。
+
+**测试。** `tests/web-login.spec.ts`（PKCE 与授权 URL 拼装、回调解析、端口回退、状态机、30 分钟过期）、`tests/web-login-route.spec.ts`（宿主路由 start/status/cancel/submitCallback）、`tests/cli.spec.ts`（CLI 四命令，11 例）。
+
+#### 命令行登录：`dsh-trae-connect login | status | doctor | logout`
+
+无头机、CI、远程开发机上没有面板可点，于是同一套网页登录再包一层 CLI（`package.json` 新增 `bin`，`tsdown.config.ts` 新增独立 entry，产物 `lib/cli.js` 带 `#!/usr/bin/env node` shebang）。
+
+- `login`：打印授权 URL（`--no-browser` 不自动开浏览器），等「回环回调」与「粘贴回调 URL」二者先到者；`--region` **只接受 `cn`**（本版已移除国际区，`ai` 之类的值直接报用法错，`--region 只接受 cn，收到：…`）。成功后写入与面板同一份自有文件。
+- `status`：只读自有文件，输出账号名（脱敏成形状）、region、来源、过期时间。
+- `doctor`：检查网页凭据与网页设备身份是否齐备；身份缺失以退出码 1 报出（对应服务端 `20403 Token device not match`）。
+- `logout`：只删插件自有文件里的这份凭据，桌面端那份不碰。
+
+退出码：0 成功、1 登录未完成、2 参数用错。CLI 不做刷新（refresh 桩直接抛 `the CLI does not refresh credentials`）——过期就重新 `login`。
+
+**验证。** `pnpm run check` 132 文件 / 1690 例全过（其中 `tests/cli.spec.ts` 11 例；移除国际区与死文案之后的总数）；`pnpm run verify:privacy` 17 项全过、OCR 行必须为 OK。
+
+### Breaking Changes
+
+#### 插件改名：`dsh-connect-trae` → `dsh-trae-connect`
+
+**为什么现在改。** 宿主拿 **npm 包名**当插件 id，也拿它当 `/plugins/<插件 id>/` 的路由前缀；而本插件的旧包名 `dsh-connect-trae` 与同作者已发布的另一个插件 `dsh-connect-trae-models` 只差一个后缀。两个插件同时装着时，设置页 id、日志前缀、路由前缀全是近似串，排查时极易看错对象——issue #113 那次 `expected 'llm-connect-trae-models' to be 'dsh-connect-trae'` 就是这么来的。这次把本插件改成 `dsh-trae-connect`（与本版新增的 CLI 命令同名），兄弟插件 `dsh-connect-trae-models` 一个字不动。
+
+**改了什么（id 层面）。** `package.json` 的 `name` / `displayName`（`DSH Trae Connect`）/ `icon`；宿主插件名（`src/index.ts` 的 `name`、`cordis.patch.yml` 的 `id` + `name`、`tsdown.config.ts` 的 `PLUGIN_ID`）；客户端名 `dsh-trae-connect-client`、设置页槽位 `settings.section#dsh-trae-connect`、侧边栏面板 `sidebar.panellist#dsh-trae-connect`、两个积分槽 `dsh-trae-connect-composer-points` / `dsh-trae-connect-stats-points`、样式标签 id、`localStorage` 键；设置命名空间 `OWN_SETTINGS_NAMESPACE` 与设置页 id `TRAE_SETTINGS_ID`；以及 `src/status-paths.ts` 里全部十条只读路由前缀（`/plugins/dsh-trae-connect/…`）。
+
+**已经改掉的：GitHub 仓库地址。** 本 fork 的仓库地址定为 `https://github.com/zhaov2012/dsh-trae-connect`，双语 README 里的 issues 链接、CI 徽章、star 徽章、dshfind 市场徽章与全部源码 blob 链接都改指新仓；`package.json` 的 `repository` / `homepage` / `bugs` 同样指向新仓。版权署名按 AGENTS.md 点名的规矩保留：上游那一行逐字留着，双语 README 各加一行 fork 署名。
+
+**仍然不改的：`docs/assets/` 三张产品图的文件名。** 第三方市场（dshfind 等）直接引用 GitHub 上的图片 URL，改图名会打断外链；仓库换地址不动图片 URL 本身，所以三张图仍叫 `dsh-connect-trae-*`。包内图标随包名一起改成 `icons/dsh-trae-connect-{64,128}.png`（只进 tarball，不被外链引用）。
+
+**改名的副作用。** 设置命名空间是按插件 id 建的，于是旧命名空间 `dsh-connect-trae` 里存的东西（每个 region 绑哪个账号、region 启用开关、积分位置偏好）随改名一起落在旧命名空间上，新命名空间读不到——卡片会以默认值启动，需要重新选一次账号。**凭据和登录态不受影响**：网页登录的凭据写在插件自有文件 `.trae-auth.<region>.json`，CLI 的 `status` / `doctor` 照常读得到。
+
+**发布注意。** npm 上旧包名 `dsh-connect-trae` 的 latest 已经是 **4.19.23**；本 fork 的基线是 4.19.21，中间那两个上游版本没有并进来（见下节），所以「npm 上旧包名的最新版本」比本 fork 的基线新——那是上游的进度，不是本 fork 的进度。新包名 `dsh-trae-connect` 尚未发布；改名后的 4.20.0 要以新名字发出去，旧包停更。README 里的安装命令与 npm 徽章已指向新名字。
+
+**验证。** `pnpm run check` 132 文件 / 1690 例全过；`pnpm run verify:privacy` 17 项全过、OCR 行 OK；`npm pack --dry-run` 清单里图标已是新文件名，包名 `dsh-trae-connect@4.20.0`。**改名后必须完全退出并重开 DSH**：宿主按包名挂载 bundle，旧进程里仍挂着旧 id。
+
+#### 只留国内版：`trae-enterprise` 与 `trae-global` 整条移除
+
+**为什么砍。** 这两路从一开始就是「同一份 CN 凭据的另一条计费通道」和「另一个区域的订阅制」。前者要求账号本身属于 `tob_online` 租户，个人账号选了它必然在第一次请求就失败（所以一直是默认关闭）；后者要求新加坡区凭据，国内用户一条都拿不到。留着它们的代价是真实的：三套目录、三份勾选、三份上下文预算、三条 shim 路由、三份面板文案，以及每个功能都要写「企业版/国际版不支持」的分支——而这些分支**永远走不到**。
+
+**砍了什么。**
+
+- 供应商：`trae-enterprise` 与 `trae-global` 不再注册，只剩 `trae`。
+- 探测与目录：企业网关 `console.enterprise.trae.cn` 与国际网关 `coresg-normal.trae.ai` 的目录/对话客户端、`config_source: 2` 的租户自配模型分支、国际区订阅状态读取，全部删除。
+- 面板：卡片顶部只剩一个页签（`TRAE_PANELS = ['cn']`），勾选框只剩一个；`row.tabHint` 从「三路并存」改成单面板措辞。设置仍按 `regions` 映射存 `cn` 一个槽位——存储形状没变，将来多一路供应商可以直接占另一个槽，不需要迁移。
+- 文案：`row.tabEnterprise` / `row.tabAi` / `row.tabEnterpriseHint` / `row.balanceConsoleOnly` / `row.enterpriseCreditsNotice` / `row.drawImageHintEnterprise` / `row.drawImageHintAi` / `row.showPointsInMainUiHintAi` / `composer.panelTitleGlobal` / `composer.pointsGlobal` / `row.editionSg` / `row.editionSoloSg` 共 12 个键在代码、测试、脚本里零引用，一并删除（en / zh 两段共 24 处定义）。
+- CLI：`--region` 从 `cn|ai` 收紧到**只接受 `cn`**，`ai` 现在直接报用法错。
+
+**保留了什么。** 国内版的一切：账号发现与解密、网页登录与 CLI、账号池、签到、用量、文生图、上下文预算、优惠徽标、选择器徽标。**已有的国内版设置原样生效**（`regions.cn` 槽位、绑定的账号、勾选的模型、上下文预算、账号池配置），不需要重新配置。
+
+**测试口径的变化。** 这条改造单独看，总数从 1698 变成 **1687**（净减 11）。整文件删掉两条：`tests/enterprise-provider.spec.ts`（17 例，全部只断言 `trae-enterprise` 的注册、网关与账单归属）与 `tests/card-enterprise-panel.spec.tsx`（9 例，只断言企业面板的渲染），合计 -26 例；另外 39 个 spec 被改写（去掉 `ai` / `enterprise` 的参数化、把 `TRAE_PANELS` 的断言收到 `['cn']`），改写过程中新增了 15 例。全绿。
+
+本版最终的用例总数是 **132 文件 / 1690 例**：CN-only 改造之后的 1687 例，加上「变更（账号面板）」带进去的新用例——删除结果分支 1 条、删除后刷新 1 条、请求失败不刷新 1 条（合计 +3）。同批还有两条旧用例被**改写**而不是删掉：「折叠块还在不在」原来断言「渲染出副本文件路径」，现在断言「折叠块不再渲染、路径不出现」；「宿主没确认的删除」原来断言「报未确认删除」，现在断言「按副本已删但账号仍登录处理」。
+
+### 与上游的版本关系：基线是 4.19.21，上游 4.19.22 / 4.19.23 未并入
+
+**结论。** 本 fork 的基线是上游 **4.19.21**。上游之后发布的 **4.19.22** 与 **4.19.23**（含「可选缓存用量回填」等改动）**没有并入本 fork**；4.20.0 是在 4.19.21 这条基线上继续改造出来的，不是从上游最新版本升上来的。
+
+**为什么不合。** 本 fork 这一版的主线是 CN-only 单区域改造：供应商只剩 `trae` 一路、面板只剩国内版一个页签、CLI 的 `--region` 只接受 `cn`。上游同期在动的多区域支持与缓存用量回填，和本 fork 改的是同一片区域/用量相关代码，两边交叉，逐段挑拣不如整片重来——合并会大面积冲突。与其发一个半合状态，不如保持「4.19.21 基线 + 本 fork 自己的改动」这一条干净的版本线。
+
+**对用户的影响。** 上游 4.19.22 / 4.19.23 带来的东西——其中包括可选的缓存用量回填——在这个版本里**没有**。除此之外，本 fork 的 CN-only 改造、网页登录、命令行登录与插件改名都完整在 4.20.0 里。
+
+**后续。** 与上游的合并（或以新基线重建）另开一次专门的改动做，不塞进这次发版。
+
+### 变更（账号面板）
+
+#### 「账号副本与保存规则」折叠块从面板移除
+
+面板底部原本有一个默认收起的「账号副本与保存规则」折叠块，写着副本怎么存、删除账号会发生什么。它和删除入口旁的提示讲的是同一件事：插件为每个检测到的 Trae 登录保存副本、删除会移除副本并把账号从 Trae 退出登录、改过的文件留备份。两处讲同一套规则，用户只会读到其中一处，另一处就慢慢和代码对不上——所以折叠块从面板移除，规则留在删除入口旁边，点删除就能看见，不必先展开一块说明。
+
+#### 删除账号后列表立即刷新
+
+删除账号的响应回来后，列表立刻反映结果，不用手动刷新页面才看得到。规则很简单：**宿主给了应答就刷新**（应答里可能带着「副本其实没删掉」这种信息），**请求本身失败就不刷新**（那次失败没有产生任何状态变化，刷新只是把同一个账号再读一遍）。
+
+刷新之后要说的结果不止一种，因为用户下一步要做的事不同：
+
+- **副本已删、账号也已从 Trae 退出登录**——提示里点名是哪些应用；
+- **副本已删，但账号在 Trae 里仍是登录状态**——插件副本删掉不等于把 Trae 那边的登录态也退了，这时要点名说「Trae 里还登着」，免得用户以为「插件里没了」等于「Trae 里也退了」；
+- **Trae 正在运行、挡住了删除**——插件副本已经移走，本机的 Trae 登录还在，要用户完全退出那个应用再在 Trae 里退账号；
+- **宿主没有确认任何变化**——不报成功，行留在原地并按「未确认删除」记错误。
+
+还有一个容易被忽略的连带效果：**成员表要跟着重写**。账号池里的一行就是插件自己那份副本，副本一旦没了，这个账号就是「离开了插件」，哪怕 Trae 应用那边还登着它——不重写的话，那行会变成一条没有副本的残影，下次还得再删一次。
+
+#### 「不开浏览器登录」按钮的含义
+
+账号区除了「网页登录」还有一个「不开浏览器登录」按钮：它同样发起一次网页登录尝试，但**不打开任何东西**，只把授权地址摆出来供你复制。无头机、SSH、浏览器在另一台机器的场景用它——地址复制到有浏览器的机器上完成授权，再把回调 URL 贴回来。命令行侧的对应物是 `dsh-trae-connect login --no-browser`。
+
+### Fixes
+
+#### 签到卡片的共享设备门禁用例在负载下会时绿时红
+
+`tests/card-checkin.spec.tsx` 的「这台机器已在另一个账号上领过签到」用例只等到账号行出现（随用量文档一起来），就断言那一行的签到按钮已经没了。但那扇门（`row.poolDeviceUsed`）是随**选中账号**的状态第二个来回才落地的——面板的共享设备判定要等这一次。机器安静时两个回回的先后恰好符合断言，机器忙时反过来：断言在门落地前就跑，看到按钮还在，用例失败。这一版发版前跑 `pnpm run check` 时就抖了一次（单独重跑该文件 17 例全过，整包重跑又全绿），这正是「靠运气通过」的证据。
+
+现在用例先等门本身落地（`waitFor` 找 `row.poolDeviceUsed`），再断言按钮没了；并给账号状态桩加了 60ms 延迟，把两个回回的**先后**钉死。这条延迟让旧写法必然失败（红）、新写法必然通过（绿），不再由机器的负载决定这一条过不过。
+
+#### 隐私门禁在带空格/非 ASCII 字符的检出路径下停止扫描
+
+`scripts/verify-privacy.mjs` 与 `tests/privacy.spec.ts` 都用 `new URL('..', import.meta.url).pathname` 求仓库根目录，而 `pathname` 是**百分号编码**的。检出路径里只要有空格或非 ASCII 字符（例如 OneDrive 的 `文档`），根目录就变成 `%20` / `%E6%96%87`，后面每个 `readFileSync` 都 ENOENT：
+
+- `verify:privacy` 报「所有资源缺失」，并在 package.json 上崩掉——发布被一条路径卡住，而不是被内容卡住；
+- `tests/privacy.spec.ts` 更糟：六条断言报的是「文件缺失」而不是「扫过了」，**门禁在放水的情况下是绿的**。
+
+现在两处都先 `decodeURIComponent` 再取路径。`URL` 会把字面 `%` 编码成 `%25`，所以解码结果必定良构，不会抛。
+
 ## 4.19.21 (2026-12-14)
 
 ### Fixes

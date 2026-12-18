@@ -21,7 +21,7 @@
  * so a mechanical rule would either miss it or drown the real hits in false
  * positives.
  *
- * @module dsh-connect-trae/tests/client-refusal-guard
+ * @module dsh-trae-connect/tests/client-refusal-guard
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'

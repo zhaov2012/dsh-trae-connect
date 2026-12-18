@@ -14,7 +14,7 @@
  *     留档（tool_text_to_image_stream / tool_text_to_video_stream），
  *     Trae 的视频结果还要轮询 query_material_result，等真机探针确认后再加。
  *
- * @module dsh-connect-trae/image-tool
+ * @module dsh-trae-connect/image-tool
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -634,7 +634,7 @@ export function registerTraeDrawImageTool(
   try {
     return tools.register(createTraeDrawImageTool(deps))
   } catch (error: unknown) {
-    deps.logger.warn('dsh-connect-trae: 注册 ' + TRAE_IMAGE_TOOL_NAME + ' 失败: ' + messageOf(error))
+    deps.logger.warn('dsh-trae-connect: 注册 ' + TRAE_IMAGE_TOOL_NAME + ' 失败: ' + messageOf(error))
     return undefined
   }
 }

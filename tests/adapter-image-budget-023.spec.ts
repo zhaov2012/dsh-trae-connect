@@ -102,10 +102,10 @@ function equalShare(profile: Record<string, unknown>): number {
   return Math.floor(total / count / 4) * 3
 }
 
-/** Every route this plugin publishes, consumer and enterprise alike. */
+/** Every route this plugin publishes. */
 async function allRoutes(): Promise<Array<{ provider: string; profile: Record<string, unknown> }>> {
-  const { TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER, TRAE_AI_PROVIDER } = await import('../src/adapter.ts')
-  const providers = [TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER, TRAE_AI_PROVIDER]
+  const { TRAE_PROVIDER } = await import('../src/adapter.ts')
+  const providers = [TRAE_PROVIDER]
   return Promise.all(providers.map(async provider => ({ provider, profile: await routeProfile(provider) })))
 }
 
@@ -142,9 +142,9 @@ describe('the hand-built profile carries every image budget 0.2.3 requires (issu
   it('keeps every route\'s equal share ABOVE the cap, so the divisor never narrows it', async () => {
     // The resolved cap is `min(share, explicit cap)`. A divisor that pushes the
     // share under 1 MiB replaces the pinned cap with a smaller number nobody
-    // chose — the host default of 20 gives 786_432 on the consumer routes and
-    // 314_571 on enterprise, and 15 gives 1_048_575 (ONE BYTE short). This is
-    // what stops the divisor being "tidied" to the host default.
+    // chose — the host default of 20 gives 786_432, and 15 gives 1_048_575
+    // (ONE BYTE short). This is what stops the divisor being "tidied" to the
+    // host default.
     for (const { provider, profile } of await allRoutes()) {
       expect(equalShare(profile), provider).toBeGreaterThan(PER_IMAGE_CAP)
     }
@@ -153,15 +153,12 @@ describe('the hand-built profile carries every image budget 0.2.3 requires (issu
   it('picks the largest divisor each route can carry', async () => {
     // Largest divisor keeping the share above 1 MiB:
     //   20_971_520 / 14 / 4 -> 1_123_473  (15 -> 1_048_575, one byte short)
-    //    8_388_608 /  5 / 4 -> 1_258_290  ( 6 -> 1_048_575, one byte short)
     // A smaller divisor is harmless but wasteful: it inflates a share the
     // explicit cap immediately clamps. Pinning the exact numbers makes the
     // per-route intent visible instead of leaving one flat value to be guessed.
-    const { TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER, TRAE_AI_PROVIDER } = await import('../src/adapter.ts')
+    const { TRAE_PROVIDER } = await import('../src/adapter.ts')
     const expected: Array<[string, number, number]> = [
       [TRAE_PROVIDER, 14, 1_123_473],
-      [TRAE_AI_PROVIDER, 14, 1_123_473],
-      [TRAE_ENTERPRISE_PROVIDER, 5, 1_258_290],
     ]
     for (const [provider, count, share] of expected) {
       const profile = await routeProfile(provider)
@@ -174,13 +171,9 @@ describe('the hand-built profile carries every image budget 0.2.3 requires (issu
     // Adding the 0.2.3 fields must not drop the old ones: 0.2.2 reads
     // `requestImageMaxBytes` straight off this profile, and these three are
     // what issue #81 measured against the real gateways.
-    const { TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER, TRAE_AI_PROVIDER } = await import('../src/adapter.ts')
-    for (const provider of [TRAE_PROVIDER, TRAE_AI_PROVIDER]) {
-      const profile = await routeProfile(provider)
-      expect(profile['maxRequestImageBytes'], provider).toBe(20_971_520)
-    }
-    const enterprise = await routeProfile(TRAE_ENTERPRISE_PROVIDER)
-    expect(enterprise['maxRequestImageBytes']).toBe(8_388_608)
+    const { TRAE_PROVIDER } = await import('../src/adapter.ts')
+    const cn = await routeProfile(TRAE_PROVIDER)
+    expect(cn['maxRequestImageBytes']).toBe(20_971_520)
 
     for (const { provider, profile } of await allRoutes()) {
       expect(profile['requestImagePixelBudget'], provider).toBe(4_194_304)

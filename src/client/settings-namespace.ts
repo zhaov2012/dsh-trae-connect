@@ -2,8 +2,8 @@
  * Which settings namespace the card should bind to.
  *
  * DSH keys settings namespaces by the Loader ENTRY ID, so this plugin's own
- * namespace is whatever the profile mounted it as (`dsh-connect-trae`,
- * `include:dsh-connect-trae`, or the bare fallback `trae` on a host that
+ * namespace is whatever the profile mounted it as (`dsh-trae-connect`,
+ * `include:dsh-trae-connect`, or the bare fallback `trae` on a host that
  * mounts without a Loader entry). The client cannot read `ctx.fiber.entry`
  * (that is host-side), so it picks from the describe mirror by NAME — and
  * that is where issue #113 broke it.
@@ -27,7 +27,7 @@
  * healthy diagnostics page next to a card that could not save anything.
  *
  * THE RULE, in order:
- *  1. this plugin's own entry id, exactly (`dsh-connect-trae`);
+ *  1. this plugin's own entry id, exactly (`dsh-trae-connect`);
  *  2. a namespace that clearly belongs to us — contains `trae` but is not a
  *     sibling plugin (`models`, `workbuddy`, ... are separate plugins that
  *     merely share the word);
@@ -40,11 +40,11 @@
  * by a fuzzy guess than by a dead card. Steps 1-2 are what make the guess
  * correct in the presence of sibling plugins.
  *
- * @module dsh-connect-trae/client/settings-namespace
+ * @module dsh-trae-connect/client/settings-namespace
  */
 
 /** This plugin's own Loader entry id — the namespace the Host serves. */
-export const OWN_SETTINGS_NAMESPACE = 'dsh-connect-trae'
+export const OWN_SETTINGS_NAMESPACE = 'dsh-trae-connect'
 
 /** The declared fallback, used by hosts that mount without a Loader entry. */
 export const FALLBACK_SETTINGS_NAMESPACE = 'trae'

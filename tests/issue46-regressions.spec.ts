@@ -46,7 +46,6 @@ describe('2. the model list includes the models the IDE offers', () => {
     // `inline_chat` alone carries `kimi-k2` — the `Kimi-K2-0905` snapshot.
     expect(TRAE_REMOTE_DIRECTORY_FUNCTIONS.cn).toContain('inline_chat')
     expect(TRAE_REMOTE_DIRECTORY_FUNCTIONS.cn).toContain('chat')
-    expect(TRAE_REMOTE_DIRECTORY_FUNCTIONS.ai).toContain('inline_chat')
   })
 
   it('promotes a wire-only model the Remote skeleton does not know', () => {

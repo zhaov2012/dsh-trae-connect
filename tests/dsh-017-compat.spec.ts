@@ -101,19 +101,19 @@ describe('region reads over live references (0.1.7)', () => {
     expect(Trae.regionEnabled(off as never, 'cn')).toBe(false)
   })
 
-  it('carries the sibling region through a merge instead of dropping it', () => {
+  it('carries the region slot through a merge instead of dropping it', () => {
     // Without unwrapping, `{...ref}` is `{get: fn}`: the CN slot would vanish
     // and a function would leak into the document.
-    const value = { regions: live({ cn: live({ enabledModelIds: ['a'] }), ai: live({ enabledModelIds: ['b'] }) }) }
-    const next = nextRegionEnabled(value, 'ai', false)
-    expect(Object.keys(next).sort()).toEqual(['ai', 'cn'])
+    const value = { regions: live({ cn: live({ enabledModelIds: ['a'] }) }) }
+    const next = nextRegionEnabled(value, 'cn', false)
+    expect(Object.keys(next).sort()).toEqual(['cn'])
     expect((next.cn as { enabledModelIds?: unknown }).enabledModelIds).toEqual(['a'])
-    expect((next.ai as { enabled?: unknown }).enabled).toBe(false)
+    expect((next.cn as { enabled?: unknown }).enabled).toBe(false)
   })
 
   it('never leaks a function into the value written back', () => {
     const value = { regions: live({ cn: live({ enabled: true }) }) }
-    const next = nextRegionSlots(value, 'ai', { enabled: false })
+    const next = nextRegionSlots(value, 'cn', { enabled: false })
     for (const slot of Object.values(next)) {
       expect(typeof (slot as { get?: unknown }).get).toBe('undefined')
     }
@@ -202,7 +202,7 @@ describe('settings service shape (0.1.7)', () => {
 
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(ConfigureOnlySettings)
-    await ctx.plugin(Trae, { edition: 'auto', authFile: '/nonexistent/dsh-connect-trae-test-storage.json' })
+    await ctx.plugin(Trae, { edition: 'auto', authFile: '/nonexistent/dsh-trae-connect-test-storage.json' })
 
     // Let startup finish (shim ready) so teardown is orderly, then assert.
     await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')

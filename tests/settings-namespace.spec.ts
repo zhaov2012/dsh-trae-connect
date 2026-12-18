@@ -7,7 +7,7 @@
  * the mirror, the card bound to the wrong namespace and every save was refused
  * by the Host's schema check, while the card still looked writable.
  *
- * @module dsh-connect-trae/tests/settings-namespace
+ * @module dsh-trae-connect/tests/settings-namespace
  */
 import { describe, expect, it } from 'vitest'
 import { pickSettingsNamespace, OWN_SETTINGS_NAMESPACE, FALLBACK_SETTINGS_NAMESPACE } from '../src/client/settings-namespace.ts'
@@ -17,7 +17,7 @@ const names = (...ns: string[]): { ns: string }[] => ns.map(name => ({ ns: name 
 describe('pickSettingsNamespace (issue #113)', () => {
   it('prefers its own entry id over a sibling that also matches /trae/i', () => {
     // The reported order: the models plugin's entry comes FIRST.
-    const mirror = names('llm-connect-trae-models', 'dsh-connect-trae')
+    const mirror = names('llm-connect-trae-models', 'dsh-trae-connect')
     expect(pickSettingsNamespace(mirror)).toBe(OWN_SETTINGS_NAMESPACE)
   })
 
@@ -31,10 +31,10 @@ describe('pickSettingsNamespace (issue #113)', () => {
   })
 
   it('still binds when mounted under an include: prefixed id', () => {
-    // A profile patch may mount the entry as `include:dsh-connect-trae`; that is
+    // A profile patch may mount the entry as `include:dsh-trae-connect`; that is
     // this plugin, so it must win over any sibling.
-    const mirror = names('llm-connect-trae-models', 'include:dsh-connect-trae')
-    expect(pickSettingsNamespace(mirror)).toBe('include:dsh-connect-trae')
+    const mirror = names('llm-connect-trae-models', 'include:dsh-trae-connect')
+    expect(pickSettingsNamespace(mirror)).toBe('include:dsh-trae-connect')
   })
 
   it('falls back to the bare `trae` namespace when the entry id is absent', () => {
@@ -55,6 +55,6 @@ describe('pickSettingsNamespace (issue #113)', () => {
 
   it('does not treat a namespace merely containing "trae" as ours when a real one exists', () => {
     // `trae-something` is ambiguous; the exact id must still win.
-    expect(pickSettingsNamespace(names('trae-extra', 'dsh-connect-trae'))).toBe(OWN_SETTINGS_NAMESPACE)
+    expect(pickSettingsNamespace(names('trae-extra', 'dsh-trae-connect'))).toBe(OWN_SETTINGS_NAMESPACE)
   })
 })

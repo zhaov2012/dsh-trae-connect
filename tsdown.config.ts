@@ -1,7 +1,28 @@
 import { readFileSync } from 'node:fs'
 import type { UserConfig } from 'tsdown'
 
-const PLUGIN_ID = 'dsh-connect-trae'
+const PLUGIN_ID = 'dsh-trae-connect'
+
+/**
+ * The peer packages that must stay external.
+ *
+ * They are the host's own copies: bundling a second one into `lib/` would run
+ * the plugin against a different atomic-write or home-path implementation than
+ * the rest of DSH, which is exactly the kind of split that writes a credential
+ * file to two different places.
+ */
+const NEVER_BUNDLE = [
+  '@earendil-works/pi-ai',
+  '@deepseek-ai/schemastery',
+  '@deepseek-ai/cordis',
+  '@deepseek-ai/dsh-atomic-write',
+  '@deepseek-ai/dsh-attachment',
+  '@deepseek-ai/dsh-home-paths',
+  '@deepseek-ai/dsh-host-webserver',
+  '@deepseek-ai/dsh-llm',
+  '@deepseek-ai/dsh-llm-pi-ai',
+  '@deepseek-ai/dsh-settings',
+] as const
 
 const CLIENT_EXTERNALS = [
   'react',
@@ -14,7 +35,7 @@ const CLIENT_EXTERNALS = [
   // which throws `ReferenceError: process is not defined` in the browser — at
   // module-evaluation time, so the ENTIRE client half fails to import:
   //   web boot: 1 entry did not activate
-  //   dsh-connect-trae: import failed
+  //   dsh-trae-connect: import failed
   // That is exactly what shipped in 2.12.0 and 2.13.0 (the credit panel needed
   // `createPortal`). `tests/client-runtime-imports.spec.ts` now pins this.
   'react-dom',
@@ -38,18 +59,7 @@ export default [
     dts: true,
     clean: true,
     deps: {
-      neverBundle: [
-        '@earendil-works/pi-ai',
-        '@deepseek-ai/schemastery',
-        '@deepseek-ai/cordis',
-        '@deepseek-ai/dsh-atomic-write',
-        '@deepseek-ai/dsh-attachment',
-        '@deepseek-ai/dsh-home-paths',
-        '@deepseek-ai/dsh-host-webserver',
-        '@deepseek-ai/dsh-llm',
-        '@deepseek-ai/dsh-llm-pi-ai',
-        '@deepseek-ai/dsh-settings',
-      ],
+      neverBundle: [...NEVER_BUNDLE],
     },
   },
   {
@@ -65,6 +75,24 @@ export default [
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {`,
       footer: 'return module.exports; } });',
       intro: 'var module = { exports: {} }; var exports = module.exports;',
+    },
+  },
+  {
+    // The command line login. It is a SEPARATE entry because it must run
+    // under plain `node` — no cordis, no plugin host, no browser. The shebang
+    // is the banner so `lib/cli.js` can be executed directly.
+    entry: { cli: 'src/cli.ts' },
+    outDir: 'lib',
+    format: ['esm'],
+    platform: 'node',
+    target: 'es2024',
+    fixedExtension: false,
+    dts: false,
+    clean: false,
+    deps: { neverBundle: [...NEVER_BUNDLE] },
+    outputOptions: {
+      entryFileNames: 'cli.js',
+      banner: '#!/usr/bin/env node',
     },
   },
 ] satisfies UserConfig[]

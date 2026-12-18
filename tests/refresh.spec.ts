@@ -64,9 +64,7 @@ describe('refreshTraeCredential per-edition contract', () => {
   it('every edition refreshes on the CURRENT /trae/api/v3 path with its own ClientID and PlatformCode', async () => {
     const expected: ReadonlyArray<[TraeCredential['edition'], string, string]> = [
       ['cn', 'ono9krqynydwx5', 'IDE_PC'],
-      ['sg', 'ono9krqynydwx5', 'IDE_PC'],
       ['solo', 'en1oxy7wnw8j9n', 'SOLO_PC'],
-      ['solo-sg', 'en1oxy7wnw8j9n', 'SOLO_PC'],
     ]
     for (const [edition, clientId, platformCode] of expected) {
       const captured = stubFetch()
@@ -83,13 +81,13 @@ describe('refreshTraeCredential per-edition contract', () => {
       vi.unstubAllGlobals()
     }
     expect(refreshClientIdOf('solo')).toBe('en1oxy7wnw8j9n')
-    expect(refreshPlatformCodeOf('solo-sg')).toBe('SOLO_PC')
+    expect(refreshPlatformCodeOf('solo')).toBe('SOLO_PC')
   })
 
-  it('the international desktop edition hangs off its own host', async () => {
+  it('the SOLO edition refreshes against its own host', async () => {
     const captured = stubFetch()
-    await refreshTraeCredential(credential('sg', 'https://api-sg-central.trae.ai'), undefined, device())
-    expect(captured[0]!.url).toBe(`https://api-sg-central.trae.ai${TRAE_EXCHANGE_TOKEN_PATH}`)
+    await refreshTraeCredential(credential('solo', 'https://solo.trae.cn'), undefined, device())
+    expect(captured[0]!.url).toBe(`https://solo.trae.cn${TRAE_EXCHANGE_TOKEN_PATH}`)
   })
 
   it('signs the device proof over the newline-joined message the official client signs', async () => {
@@ -171,7 +169,7 @@ describe('refreshTraeCredential per-edition contract', () => {
     // `10101 refresh token is not matched to the client`. The pre-3.1.0 code
     // hardcoded the desktop ClientID here, which is what left an international
     // SOLO account with no working fallback at all.
-    for (const [edition, clientId] of [['cn', 'ono9krqynydwx5'], ['sg', 'ono9krqynydwx5'], ['solo', 'en1oxy7wnw8j9n'], ['solo-sg', 'en1oxy7wnw8j9n']] as const) {
+    for (const [edition, clientId] of [['cn', 'ono9krqynydwx5'], ['solo', 'en1oxy7wnw8j9n']] as const) {
       const captured = stubFetch()
       await refreshTraeCredential(credential(edition, 'https://api.trae.cn'), undefined, { deviceId: 'd', machineId: 'm' })
       expect(captured).toHaveLength(1)
@@ -214,11 +212,11 @@ describe('refreshTraeCredential per-edition contract', () => {
   })
 
   it('reports both attempts when both contracts are refused', async () => {
-    // solo-sg DOES have a usable legacy variant (verified live: its own ClientID
-    // answers 200 there), so this is the general both-failed path rather than a
-    // "no fallback exists" special case.
+    // The SOLO edition DOES have a usable legacy variant (verified live: its own
+    // ClientID answers 200 there), so this is the general both-failed path
+    // rather than a "no fallback exists" special case.
     const captured = stubFetch({ currentStatus: 401, legacyStatus: 400 })
-    await expect(refreshTraeCredential(credential('solo-sg', 'https://growsg-normal.trae.ai'), undefined, device()))
+    await expect(refreshTraeCredential(credential('solo', 'https://solo.trae.cn'), undefined, device()))
       .rejects.toThrow(/http 401.*http 400/s)
     expect(captured).toHaveLength(2)
     expect(captured[1]!.body).toMatchObject({ ClientID: 'en1oxy7wnw8j9n' })

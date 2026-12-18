@@ -18,7 +18,7 @@
  * 本模块的读写**从不抛异常给调用方**：池是增强功能，一个损坏的观测文件绝不能让
  * 卡片或 host 启动失败 —— 最坏情况是「回到未测试」，而不是整个插件不可用。
  *
- * @module dsh-connect-trae/account-pool-store
+ * @module dsh-trae-connect/account-pool-store
  */
 
 import { readFile } from 'node:fs/promises'

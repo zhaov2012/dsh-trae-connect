@@ -147,6 +147,77 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
   })
 
   /**
+   * The browser sign-in control has THREE phases, and only the first one is in
+   * the DOM when the card is merely expanded.
+   *
+   * The guard above therefore only sees the idle phase. The seven classes the
+   * PENDING phase adds — the sub-state box, the two fields, the link, the notes
+   * — could lose their rules to a rename and leave every behavioural test
+   * green: jsdom has no cascade, so an unstyled element still has the right
+   * classes and text. This drives the control into the pending phase and holds
+   * the same rule over what THAT phase renders.
+   */
+  it('styles the browser sign-in block in every phase it reaches', async () => {
+    const attempt = {
+      sessionId: 'session-1',
+      authUrl: 'https://example.invalid/authorize',
+      callbackUrl: 'http://127.0.0.1:1/authorize',
+      expiresAtMs: Date.now() + 60_000,
+    }
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('web-login')) {
+        // The poll reads the attempt's state; the start returns the attempt.
+        if (url.includes('sessionId=')) {
+          return new Response(JSON.stringify({ phase: 'pending' }), { status: 200 })
+        }
+        return new Response(JSON.stringify(attempt), { status: 200 })
+      }
+      return new Response(JSON.stringify(usageDocument()), { status: 200 })
+    })
+    render(<TraeUsageCard t={t} settingsScope={scope() as never} />)
+    fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
+    await screen.findByText('row.tabHint')
+
+    fireEvent.click(screen.getByRole('button', { name: 'row.webLoginButton' }))
+    // The pending phase is in the DOM once the Host has answered the start.
+    await screen.findByDisplayValue(attempt.authUrl)
+
+    const defined = styledClasses()
+    const rendered = renderedClasses().filter(name => name.startsWith('dsm-trae-web-login'))
+    // The pending phase really adds classes the idle phase never renders.
+    expect(rendered).toContain('dsm-trae-web-login-pending')
+    expect(rendered).toContain('dsm-trae-web-login-url')
+    expect(rendered).toContain('dsm-trae-web-login-link')
+    expect(rendered.filter(name => !defined.has(name) && !UNSTYLED_BY_DESIGN.has(name))).toEqual([])
+  })
+
+  /**
+   * The two OUTCOME classes are the complement of the phase above: the pending
+   * phase is the only one a DOM walk can reach, because the success and the
+   * failure line replace the whole attempt when the Host answers it. They are
+   * named here so a rename cannot quietly drop their rules.
+   */
+  it('defines a rule for every class the browser sign-in block can render', () => {
+    const WEB_LOGIN_CLASSES = [
+      'dsm-trae-web-login',
+      'dsm-trae-web-login-head',
+      'dsm-trae-web-login-label',
+      'dsm-trae-web-login-hint',
+      'dsm-trae-web-login-actions',
+      'dsm-trae-web-login-pending',
+      'dsm-trae-web-login-note',
+      'dsm-trae-web-login-url-label',
+      'dsm-trae-web-login-url',
+      'dsm-trae-web-login-link',
+      'dsm-trae-web-login-ok',
+      'dsm-trae-web-login-error',
+    ]
+    const defined = styledClasses()
+    expect(WEB_LOGIN_CLASSES.filter(name => !defined.has(name))).toEqual([])
+  })
+
+  /**
    * The switches are a PILL: `appearance:none` plus our own track and knob.
    *
    * The card used to tint the platform checkbox with `accent-color`, which is

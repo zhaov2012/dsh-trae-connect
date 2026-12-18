@@ -54,7 +54,6 @@ export const TRAE_SOLO_FUNCTION = 'solo_work_lite'
  */
 export const TRAE_CHANNEL_PRIORITY: Readonly<Record<TraeRegion, readonly string[]>> = {
   cn: ['solo_work_remote', TRAE_SOLO_FUNCTION, 'solo_agent_remote', 'chat_v3', 'solo_coder'],
-  ai: ['solo_work_remote', TRAE_SOLO_FUNCTION, 'solo_agent_remote', 'chat_v3'],
 }
 
 /** The subset of a catalog row this module needs. */
@@ -195,7 +194,6 @@ export function filterTraeModels<T extends TraeOrderableModel>(rows: readonly T[
  */
 export const TRAE_COMMON_FUNCTIONS: Readonly<Record<TraeRegion, readonly string[]>> = {
   cn: ['solo_work_remote', TRAE_SOLO_FUNCTION],
-  ai: ['solo_work_remote', TRAE_SOLO_FUNCTION],
 }
 
 /**

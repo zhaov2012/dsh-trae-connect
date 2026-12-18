@@ -43,7 +43,7 @@ async function loadPlugin() {
   // check runs. pathToFileURL is the conversion that makes the local hit work.
   if (existsSync(local)) return import(pathToFileURL(local).href)
   try {
-    return await import('dsh-connect-trae')
+    return await import('dsh-trae-connect')
   } catch (error) {
     const fromCheckout = existsSync(join(here, '..', 'src', 'index.ts'))
     console.error('')
@@ -58,8 +58,8 @@ async function loadPlugin() {
       console.error('')
       console.error('然后再运行本脚本。')
     } else {
-      console.error('既没有找到同级的 lib/index.js，也无法从已安装的包解析 dsh-connect-trae。')
-      console.error('请在本插件目录内运行，或先安装：dsh plugin --profile desktop add dsh-connect-trae')
+      console.error('既没有找到同级的 lib/index.js，也无法从已安装的包解析 dsh-trae-connect。')
+      console.error('请在本插件目录内运行，或先安装：dsh plugin --profile desktop add dsh-trae-connect')
     }
     console.error('')
     console.error(`（原始错误：${error instanceof Error ? error.message : String(error)}）`)
@@ -79,7 +79,7 @@ function check(label, passed, detail = '') {
 }
 
 console.log('='.repeat(72))
-console.log('dsh-connect-trae · Windows 真机验证')
+console.log('dsh-trae-connect · Windows 真机验证')
 console.log('='.repeat(72))
 console.log(`  node        : ${process.version}`)
 console.log(`  platform    : ${process.platform}`)
@@ -293,7 +293,7 @@ if (failures === 0) {
   console.log('结论：全部通过 ✅')
   console.log('  这台机器上的插件路径与设备指纹均正常。')
   console.log('  请把上面完整输出贴到 issue，即可关闭「Windows 未验证」这一项：')
-  console.log('  https://github.com/dingminhua/dsh-connect-trae/issues')
+  console.log('  https://github.com/zhaov2012/dsh-trae-connect/issues')
 } else if (platformOnly) {
   console.log('结论：未通过，但只因为当前不是 Windows（预期）')
   console.log('  平台相关的断言在非 Windows 主机上必然失败，这不代表任何东西坏了。')
@@ -305,7 +305,7 @@ if (failures === 0) {
     console.log('  本报告只有在该脚本于 Windows 真机上运行时才具有验收意义。')
   }
   console.log('  请把上面完整输出贴到 issue（本脚本不打印 token，可安全粘贴）：')
-  console.log('  https://github.com/dingminhua/dsh-connect-trae/issues')
+  console.log('  https://github.com/zhaov2012/dsh-trae-connect/issues')
 }
 console.log('='.repeat(72))
 process.exit(failures === 0 ? 0 : platformOnly ? 2 : 1)

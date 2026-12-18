@@ -103,12 +103,14 @@ describe('the credit readout seat', () => {
     expect(regionCreditPositionOf({ regions: { cn: { creditPosition: 'sidebar' } } }, 'cn')).toBe('composer')
   })
 
-  it('reads the seat per REGION, not globally', () => {
-    // The two tabs move independently: a user who relocated only the CN readout
-    // must not find the international one relocated too.
-    const value = { regions: { cn: { creditPosition: 'stats' }, ai: {} } }
+  it('reads the seat per PANEL, not globally', () => {
+    // Every panel carries its own slot, so a slot's stray sibling field cannot
+    // move another panel's readout. `cn` is the only panel this fork serves, so
+    // the second slot is addressed by name through the untyped helper — the
+    // point under test is the per-slot lookup, not which ids exist.
+    const value = { regions: { cn: { creditPosition: 'stats' }, other: {} } }
     expect(regionCreditPositionOf(value, 'cn')).toBe('stats')
-    expect(regionCreditPositionOf(value, 'ai')).toBe('composer')
+    expect(regionCreditPositionOf(value, 'other' as never)).toBe('composer')
   })
 
   it('accepts the whole settings section as well as the bare regions map', () => {
@@ -122,12 +124,13 @@ describe('the credit readout seat', () => {
 
   it('writes one region\'s seat without disturbing its other fields', () => {
     // Same merge rule as every other region write: only the target field
-    // changes, so a seat change cannot drop the model list, budgets, or the
-    // sibling region.
+    // changes, so a seat change cannot drop the model list, budgets, or a
+    // sibling slot. The sibling is an arbitrary id: what is pinned is that the
+    // write touches ONE slot, not which panels exist.
     const value = {
       regions: {
         cn: { enabled: false, enabledModelIds: ['m1'], contextBudgets: { m1: 4096 }, creditPosition: 'composer' },
-        ai: { creditPosition: 'stats' },
+        other: { creditPosition: 'stats' },
       },
     }
     // The return value is the REGIONS MAP (not the whole section), which is
@@ -139,7 +142,7 @@ describe('the credit readout seat', () => {
     expect(slotOf('cn')['enabledModelIds']).toEqual(['m1'])
     expect(slotOf('cn')['contextBudgets']).toEqual({ m1: 4096 })
     expect(slotOf('cn')['enabled']).toBe(false)
-    expect(slotOf('ai')['creditPosition']).toBe('stats')
+    expect(slotOf('other')['creditPosition']).toBe('stats')
     // …and the reader agrees with what was written, given the section shape it
     // actually reads.
     expect(regionCreditPositionOf({ regions: next }, 'cn')).toBe('stats')
@@ -163,7 +166,9 @@ describe('the credit readout seat', () => {
     const { creditPosition, Config } = await import('../src/index.ts')
     const parsed = new Config({ regions: { cn: { creditPosition: 'stats' } } } as never) as never
     expect(creditPosition(parsed, 'cn')).toBe('stats')
-    expect(creditPosition(parsed, 'ai')).toBe('composer')
+    // A panel this build does not serve reads the default rather than throwing:
+    // the Host reader is keyed by `TraeRegion`, so this is the whole domain now.
+    expect(creditPosition(parsed, 'us' as never)).toBe('composer')
     // The schema default keeps an upgrade from moving anyone's readout.
     expect(creditPosition(new Config({} as never) as never, 'cn')).toBe('composer')
   })
@@ -212,20 +217,26 @@ describe('the gate renders in the seat the setting names', () => {
   })
 
   it('renders in neither seat for another provider, whatever the seat says', () => {
-    const scope = scopeOf({ regions: { cn: { creditPosition: 'stats' }, ai: { creditPosition: 'stats' } } }).scope
+    const scope = scopeOf({ regions: { cn: { creditPosition: 'stats' } } }).scope
     expect(drawGate({ position: 'composer', scope, provider: 'workbuddy' })).toBe(0)
     expect(drawGate({ position: 'stats', scope, provider: 'workbuddy' })).toBe(0)
   })
 
-  it('reads the seat of the region the SESSION is pointed at, not of the other tab', () => {
-    // The seat is per region, so the gate must consult the selected provider's
-    // own slot. With CN moved to `stats` and the international region left
-    // alone, the stats seat draws for a `trae` session and the composer seat
-    // draws for a `trae-global` one.
-    const scope = scopeOf({ regions: { cn: { creditPosition: 'stats' }, ai: { creditPosition: 'composer' } } }).scope
+  it('reads the seat of the provider the SESSION is pointed at', () => {
+    // CN-ONLY: the per-region half of this test is gone with the second region,
+    // so what it can still prove is that the SEAT is read from the provider's
+    // own slot rather than from a shared flag: move CN to `stats` and the stats
+    // seat draws while the composer seat stays empty.
+    const scope = scopeOf({ regions: { cn: { creditPosition: 'stats' } } }).scope
     expect(drawGate({ position: 'stats', scope, provider: 'trae' })).toBe(1)
     expect(drawGate({ position: 'composer', scope, provider: 'trae' })).toBe(0)
-    expect(drawGate({ position: 'composer', scope, provider: 'trae-global' })).toBe(1)
+  })
+
+  it('renders in neither seat for the retired international provider', () => {
+    // `trae-global` used to have a seat of its own. It is not a provider this
+    // build publishes, so ownership fails first and no seat can draw it.
+    const scope = scopeOf({ regions: { cn: { creditPosition: 'composer' } } }).scope
+    expect(drawGate({ position: 'composer', scope, provider: 'trae-global' })).toBe(0)
     expect(drawGate({ position: 'stats', scope, provider: 'trae-global' })).toBe(0)
   })
 })

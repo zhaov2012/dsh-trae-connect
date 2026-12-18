@@ -21,7 +21,7 @@
  * currentColor so it inherits whatever tier it sits in, and the same 1.5s
  * beat as every other spinner in the shell.
  *
- * @module dsh-connect-trae/client/BusyOverlay
+ * @module dsh-trae-connect/client/BusyOverlay
  */
 
 import type { ReactElement } from 'react'

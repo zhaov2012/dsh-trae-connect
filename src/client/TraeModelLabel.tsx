@@ -52,7 +52,7 @@
  * the host's own label: the catalog name and, since 0.2.2, that model's optional
  * `badge` (see {@link HostModelBadge}).
  *
- * @module dsh-connect-trae/client/TraeModelLabel
+ * @module dsh-trae-connect/client/TraeModelLabel
  */
 import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
@@ -412,7 +412,7 @@ function DelegatedLabel(props: { element: ReactElement; fallback: ReactElement }
  *
  *   dsh-connect-qoder-client     priority -101   (active — lowest renders)
  *   dsh-connect-workbuddy-client priority -100
- *   dsh-connect-trae-client      priority  -0.25  ← never rendered
+ *   dsh-trae-connect-client      priority  -0.25  ← never rendered
  *
  * The previous note claimed qoder `-1` and workbuddy `-0.5`, i.e. that `-0.25`
  * sat "between them". Both numbers were stale: the siblings had each moved DOWN
@@ -455,7 +455,7 @@ function DelegatedLabel(props: { element: ReactElement; fallback: ReactElement }
  * WHY A DISTINCT PRIORITY IS NOT ENOUGH ON ITS OWN. It removes the cross-plugin
  * collision, but issue #74's error was a SECOND registration of THIS plugin
  * against its own first one (the report's stack shows
- * "registered by dsh-connect-trae-client" colliding with priority 0). That is
+ * "registered by dsh-trae-connect-client" colliding with priority 0). That is
  * the re-entrancy path `inject` allows: the callback runs again whenever the
  * slot's declaration lifetime collapses and re-declares, so a callback that
  * registers unconditionally double-registers. `index.tsx` therefore also

@@ -565,8 +565,8 @@ describe('upstream cache-pool diagnostics (issue #67)', () => {
     expect(text).toContain('"content":"hello"')
     // Both diagnostics are surfaced, in arrival order, with the null preserved.
     expect(seen).toEqual([
-      { message: 'dsh-connect-trae: upstream request diagnostics', detail: { model: 'deepseek-v4.1-flash', promptCachePoolRecord: null, pipeline: undefined, providerModelName: undefined } },
-      { message: 'dsh-connect-trae: upstream request diagnostics', detail: { model: 'deepseek-v4.1-flash', promptCachePoolRecord: undefined, pipeline: 'llm_raw_chat_v2', providerModelName: 'ep-20261020221437-cfj9b' } },
+      { message: 'dsh-trae-connect: upstream request diagnostics', detail: { model: 'deepseek-v4.1-flash', promptCachePoolRecord: null, pipeline: undefined, providerModelName: undefined } },
+      { message: 'dsh-trae-connect: upstream request diagnostics', detail: { model: 'deepseek-v4.1-flash', promptCachePoolRecord: undefined, pipeline: 'llm_raw_chat_v2', providerModelName: 'ep-20261020221437-cfj9b' } },
     ])
   })
 

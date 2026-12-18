@@ -27,6 +27,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
+import { TRAE_MODEL_LABEL_PROVIDERS } from '../src/client/TraeModelLabel.tsx'
 
 const SLOT = 'conversation.input.model.label'
 
@@ -100,7 +101,11 @@ describe('apply() wiring for the model-label seat', () => {
     apply(ctxFor(slots))
     flush()
     const entries = (core as unknown as { entries(k: string): { options: { key?: string } }[] }).entries(SLOT)
-    expect(entries.map(entry => entry.options.key).sort()).toEqual(['trae', 'trae-enterprise', 'trae-global'])
+    // One keyed seat per provider id this build publishes — derived from the
+    // panel table rather than spelled out, so retiring a panel cannot leave a
+    // seat behind for a provider that no longer exists.
+    expect(entries.map(entry => entry.options.key).sort()).toEqual([...TRAE_MODEL_LABEL_PROVIDERS].sort())
+    expect(entries).toHaveLength(TRAE_MODEL_LABEL_PROVIDERS.length)
   })
 
   it('CONTAINS a refusal raised from the DEFERRED callback instead of letting it escape', async () => {
@@ -120,6 +125,6 @@ describe('apply() wiring for the model-label seat', () => {
     expect(() => flush()).not.toThrow()
     // The refusal was logged by the module's own handler, which only runs if the
     // catch was in the callback's scope.
-    expect(errors.some(entry => String((entry as unknown[])[0]).includes('[dsh-connect-trae]'))).toBe(true)
+    expect(errors.some(entry => String((entry as unknown[])[0]).includes('[dsh-trae-connect]'))).toBe(true)
   })
 })

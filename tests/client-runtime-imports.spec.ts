@@ -11,7 +11,7 @@
  *    module-evaluation time. The whole client half then fails to import:
  *
  *      web boot: 1 entry did not activate
- *      dsh-connect-trae: import failed
+ *      dsh-trae-connect: import failed
  *
  *    This is the actual 2.12.0/2.13.0 outage. It was first misattributed to
  *    importing `@deepseek-ai/dsh-client-ui-primitives` — which is in fact

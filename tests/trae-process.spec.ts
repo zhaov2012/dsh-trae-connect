@@ -15,16 +15,21 @@ describe('reading the running Trae apps out of a process listing', () => {
     expect([...traeEditionsInCommands(ps('Trae CN'), 'Application Support')]).toEqual(['cn'])
   })
 
-  it('does not mistake the Chinese app for the international one', () => {
+  it('recognizes the Chinese app alone, since the international edition is gone', () => {
     // The bug this guards: `includes('Trae')` is true of `Trae CN`, which would
     // block a delete with "quit Trae" while the user is looking at Trae CN.
+    // The international edition no longer exists in this build, so the probe
+    // must recognize the Chinese app and nothing else.
     const running = traeEditionsInCommands(ps('Trae CN'), 'Application Support')
-    expect(running.has('sg')).toBe(false)
+    expect([...running]).toEqual(['cn'])
   })
 
-  it('reports both when both directories are open, without double counting', () => {
+  it('reports the CN editions only, never the removed international ones', () => {
+    // `Trae` and `TRAE SOLO` are the international app directories: this build
+    // serves the domestic service only, so those directories map to no edition
+    // at all. The two CN directories are each reported exactly once.
     const running = traeEditionsInCommands(ps('Trae', 'Trae CN', 'TRAE SOLO CN', 'TRAE SOLO'), 'Application Support')
-    expect([...running].sort()).toEqual(['cn', 'sg', 'solo', 'solo-sg'])
+    expect([...running].sort()).toEqual(['cn', 'solo'])
   })
 
   it('reports nothing when the listing has no Trae app', () => {

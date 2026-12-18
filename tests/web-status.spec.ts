@@ -422,80 +422,51 @@ describe('traeWebUsage', () => {
       async status() { return { state: 'signed-out' } },
       async diagnose() { return { tried: [], failures: [] } },
     }) as unknown as ReturnType<TraeUsageRouteOptions['store']>
-    const result = await traeWebUsage(signedOut, 'ai')
+    const result = await traeWebUsage(signedOut, 'cn')
     expect(result).toMatchObject({ status: 'signed-out', enabled: false })
   })
 
-  it('asks the switch for the requested region only', async () => {
+  it('asks the switch once per document, for the panel it is about', async () => {
     const asked: TraePanel[] = []
     const deps = makeRoute()
-    deps.regionEnabled = region => { asked.push(region); return region === 'cn' }
+    deps.regionEnabled = region => { asked.push(region); return true }
     await traeWebUsage(deps, 'cn')
-    await traeWebUsage(deps, 'ai')
-    expect(asked).toEqual(['cn', 'ai'])
+    expect(asked).toEqual(['cn'])
   })
 })
 
 describe('traeWebUsage region routing', () => {
-  const intlCredential: TraeCredential = {
-    accessToken: 'eyJhbGciOiJSUzI1NiJ9.signature',
-    userId: 'intl-uid',
-    accountName: 'IntlDemoUser',
-    host: 'https://growsg-normal.trae.ai',
-    userRegion: 'SG',
-    expiresAtMs,
-    edition: 'solo-sg',
-    source: 'desktop',
-  }
-
-  function makeIntlRoute(payAnswer: () => Response): TraeUsageRouteOptions {
-    const client = new TraeUsageClient({ credential: async () => intlCredential, fetchImpl: async () => payAnswer() })
-    const seenRegions: TraePanel[] = []
-    return {
-      store: () => ({
-        async accounts() { return [{ id: 'account-intl', accountName: 'IntlDemoUser', edition: 'solo-sg', region: 'ai', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: true }] },
-        async status() { return { state: 'signed-in', edition: 'solo-sg', expiresAtMs, source: 'desktop' } },
-        async resolve() { return intlCredential },
-      }) as unknown as ReturnType<TraeUsageRouteOptions['store']>,
-      client: () => client,
-      displayModels: region => {
-        seenRegions.push(region)
-        return region === 'ai'
-          ? [{ id: 'gemini-3.1-pro', name: 'Gemini-3.1-Pro-Preview', contextWindow: 200_000 }]
-          : []
-      },
-      enabledModelIds: region => region === 'ai' ? ['gemini-3.1-pro'] : [],
-      regionEnabled: () => true,
+  /**
+   * CN-ONLY BUILD. The document has exactly one region, so there is no longer a
+   * second directory to route to and no `payStatus` field to fill: the
+   * subscription view was the international surface's answer to "what plan is
+   * this account on", and the CN surface answers that with a credit balance
+   * instead. These two tests pin the surviving shape rather than the removed one.
+   */
+  it('reports the CN region and its own model directory', async () => {
+    const asked: TraePanel[] = []
+    const deps = makeRoute()
+    deps.displayModels = panel => {
+      asked.push(panel)
+      return [{ id: 'DeepSeek-V4-Flash', name: 'DeepSeek-V4-Flash', contextWindow: 168_000, maxTokens: 32_000 }]
     }
-  }
-
-  it('serves the ai region its own directory and subscription status', async () => {
-    let payCalls = 0
-    const deps = makeIntlRoute(() => {
-      payCalls += 1
-      return new Response(JSON.stringify({
-        is_dollar_usage_billing: true, has_package: true,
-        trial_status: { is_in_trial: false },
-        enable_solo_lite: true,
-      }), { status: 200 })
-    })
-    const result = await traeWebUsage(deps, 'ai')
+    deps.enabledModelIds = () => ['DeepSeek-V4-Flash']
+    const result = await traeWebUsage(deps, 'cn')
     if (result.status !== 'signed-in') throw new Error('expected signed-in')
-    expect(result.region).toBe('ai')
-    expect(result.models.map(model => model.id)).toEqual(['gemini-3.1-pro'])
-    expect(result.enabledModelIds).toEqual(['gemini-3.1-pro'])
-    expect(result.credits).toBeUndefined()
-    expect(result.payStatus).toMatchObject({ isDollarUsageBilling: true, hasPackage: true, enableSoloLite: true })
-    expect(payCalls).toBe(1)
+    expect(result.region).toBe('cn')
+    expect(asked).toEqual(['cn'])
+    expect(result.models.map(model => model.id)).toEqual(['DeepSeek-V4-Flash'])
+    expect(result.enabledModelIds).toEqual(['DeepSeek-V4-Flash'])
   })
 
-  it('degrades an ai pay-status failure instead of failing the document', async () => {
-    const deps = makeIntlRoute(() => new Response('nope', { status: 500 }))
-    const result = await traeWebUsage(deps, 'ai')
+  it('carries no subscription status, because this build has no such surface', async () => {
+    // A `payStatus` here would be a field the CN gateway cannot fill: the panel
+    // reads a credit balance, and a subscription verdict belongs to the region
+    // this build no longer serves. Absence is the contract.
+    const result = await traeWebUsage(makeRoute(), 'cn')
     if (result.status !== 'signed-in') throw new Error('expected signed-in')
-    expect(result.region).toBe('ai')
-    expect(result.payStatus).toBeUndefined()
-    expect(result.payStatusError).toContain('HTTP 500')
+    expect(result).not.toHaveProperty('payStatus')
+    expect(result).not.toHaveProperty('payStatusError')
   })
 })
 
@@ -547,7 +518,11 @@ describe('registerTraeUsageRoute region dispatch', () => {
     }
   }
 
-  it('routes each region query to that region\'s store, defaulting to cn', async () => {
+  it('serves the one region, and defaults to it when the parameter is absent', async () => {
+    // CN-ONLY: there is no second store to route to any more, so the assertion
+    // that survives is that both spellings of the request (explicit `cn` and no
+    // parameter at all) reach the SAME region — the default is not a fallback
+    // that could silently pick the wrong stack.
     const seenRegions: TraePanel[] = []
     const captured = await mountRoutes({
       store: region => {
@@ -559,16 +534,35 @@ describe('registerTraeUsageRoute region dispatch', () => {
     if (usage === undefined) throw new Error('usage route was not registered')
 
     const first = response()
-    await usage.handler({ method: 'GET', url: `${TRAE_USAGE_PATH}?region=ai`, headers: {} }, first.res)
+    await usage.handler({ method: 'GET', url: `${TRAE_USAGE_PATH}?region=cn`, headers: {} }, first.res)
     expect(first.status()).toBe(200)
-    expect(first.body()).toMatchObject({ status: 'signed-in', region: 'ai' })
-    expect(seenRegions).toEqual(['ai'])
+    expect(first.body()).toMatchObject({ status: 'signed-in', region: 'cn' })
 
     const second = response()
     await usage.handler({ method: 'GET', url: TRAE_USAGE_PATH, headers: {} }, second.res)
     expect(second.status()).toBe(200)
     expect(second.body()).toMatchObject({ region: 'cn' })
-    expect(seenRegions).toEqual(['ai', 'cn'])
+    expect(seenRegions).toEqual(['cn', 'cn'])
+  })
+
+  it('refuses a region this build does not serve with 400, before touching the store', async () => {
+    // `ai` is the one an older client still asks for. It must be a stated
+    // refusal rather than a silent answer about the CN account.
+    const seenRegions: TraePanel[] = []
+    const captured = await mountRoutes({
+      store: region => {
+        seenRegions.push(region)
+        return makeRoute().store(region)
+      },
+    })
+    const usage = captured.find(entry => entry.path === TRAE_USAGE_PATH)
+    if (usage === undefined) throw new Error('usage route was not registered')
+
+    const { res, status, body } = response()
+    await usage.handler({ method: 'GET', url: `${TRAE_USAGE_PATH}?region=ai`, headers: {} }, res)
+    expect(status()).toBe(400)
+    expect(body()).toMatchObject({ error: 'unknown region' })
+    expect(seenRegions).toEqual([])
   })
 
   it('refuses an unknown region with 400 before touching the store', async () => {
@@ -904,17 +898,20 @@ describe('registerTraeUsageRoute region dispatch', () => {
       expect(body()).toMatchObject({ claimed: false, code: 9004 })
     })
 
-    it('answers 404 for the international region instead of an upstream HTML 404', async () => {
-      // The `/trae/api/v2/ug/*` family does not exist on the ai gateways, so
-      // the route states that rather than letting an HTML 404 masquerade as a
-      // network fault.
-      const captured = await mountRoutes({ client: () => checkinClient({ statuses: [{}] }) })
+    it('refuses the international region at the door, spending no upstream call', async () => {
+      // CN-ONLY: the international region is gone, and with it the special-case
+      // 404 that used to explain "the `/trae/api/v2/ug/*` family does not exist
+      // there". The surviving rule is stronger and shared by every route: an
+      // unknown region is a 400 and the client is never constructed.
+      let clients = 0
+      const captured = await mountRoutes({ client: () => { clients += 1; return checkinClient({ statuses: [{}] }) } })
       const route = captured.find(entry => entry.path === TRAE_CHECKIN_PATH)
       if (route === undefined) throw new Error('check-in route was not registered')
       const { res, status, body } = response()
       await route.handler({ method: 'POST', url: `${TRAE_CHECKIN_PATH}?region=ai`, headers: {} }, res)
-      expect(status()).toBe(404)
-      expect(body()).toMatchObject({ error: 'check-in is not available for the international region' })
+      expect(status()).toBe(400)
+      expect(body()).toMatchObject({ error: 'unknown region' })
+      expect(clients).toBe(0)
     })
 
     it('refuses non-POST methods with 405 and non-loopback origins with 403', async () => {
@@ -1028,7 +1025,7 @@ describe('registerTraeUsageRoute region dispatch', () => {
       expect(body()).toMatchObject({ id: 'account-1', credits: { generalAvailable: 50 } })
     })
 
-    it('routes the account-status read to its own region', async () => {
+    it('refuses a region this build does not serve, without reading any account', async () => {
       const regions: string[] = []
       const captured = await mountRoutes({
         accountStateOf: async (region) => { regions.push(region); return { id: 'x' } },
@@ -1036,10 +1033,11 @@ describe('registerTraeUsageRoute region dispatch', () => {
       const route = captured.find(entry => entry.path === TRAE_ACCOUNT_STATUS_PATH)
       if (route === undefined) throw new Error('account-status route was not registered')
 
-      const { res, status } = response()
+      const { res, status, body } = response()
       await route.handler(statusRequest(`${TRAE_ACCOUNT_STATUS_PATH}?region=ai&accountId=account-1`), res)
-      expect(status()).toBe(200)
-      expect(regions).toEqual(['ai'])
+      expect(status()).toBe(400)
+      expect(body()).toMatchObject({ error: 'unknown region' })
+      expect(regions).toEqual([])
     })
 
     it('answers 503 when the host exposes no per-account status', async () => {
@@ -1162,7 +1160,12 @@ describe('traeWebUsage: exhausted bound account (issue #25)', () => {
     expect(probed).toBe(0)
   })
 
-  it('never offers an account that is empty as well, nor one from another region', async () => {
+  it('never offers an account that is empty as well', async () => {
+    // CN-ONLY: the cross-region half of this test is no longer expressible —
+    // `TraeRegion` has one member, so an account from "the other region" cannot
+    // be constructed. What survives is the rule that actually protects the
+    // user: a sibling that is ALSO out of credit is not a way out, and must not
+    // be offered as one.
     const deps = makeRoute()
     deps.store = () => ({
       async accounts() {
@@ -1170,10 +1173,6 @@ describe('traeWebUsage: exhausted bound account (issue #25)', () => {
           { id: 'spent', accountName: 'demo-user', edition: 'solo', region: 'cn', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: true },
           // Empty too: must not be offered as a way out.
           { id: 'also-spent', accountName: 'Empty', edition: 'cn', region: 'cn', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: false },
-          // Funded but on the OTHER region: its CN packs are not this card's
-          // business, and probing it would both waste a call and could report a
-          // number that does not apply to the CN tab.
-          { id: 'intl', accountName: 'Intl', edition: 'sg', region: 'ai', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: false },
         ]
       },
       async status() { return { state: 'signed-in', edition: 'solo', expiresAtMs: expiresAtMs, source: 'desktop' } },
@@ -1194,7 +1193,7 @@ describe('traeWebUsage: exhausted bound account (issue #25)', () => {
     const result = await traeWebUsage(deps, 'cn')
     expect(result.status).toBe('signed-in')
     if (result.status !== 'signed-in') return
-    // The ai account must not even be probed; the empty one is probed but not offered.
+    // The empty sibling is probed but not offered.
     expect(probed).toEqual(['also-spent'])
     expect(result.alternatives).toBeUndefined()
   })
@@ -1346,22 +1345,31 @@ describe('traeAccountCredits: the composer panel table', () => {
     expect(rows.slice(1).every(row => row.generalAvailable === undefined)).toBe(true)
   })
 
-  it('does not offer accounts from another region', async () => {
+  it('offers every account on this machine, because there is only one region', async () => {
+    // CN-ONLY: this used to assert that an `ai` account was filtered out of the
+    // CN table. There is no second region to filter, so the surviving contract
+    // is the opposite direction — nothing is dropped, and every row gets the
+    // per-account lookup rather than only the bound one.
     const deps = twoAccounts()
     deps.store = () => ({
       async accounts() {
         return [
           { id: 'cn-1', accountName: 'Domestic', edition: 'solo', region: 'cn', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: true },
-          { id: 'ai-1', accountName: 'International', edition: 'solo', region: 'ai', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: false },
+          { id: 'cn-2', accountName: 'Second', edition: 'solo', region: 'cn', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: false },
         ]
       },
       async status() { return { state: 'signed-in', edition: 'solo', expiresAtMs: Date.now() + 1000, source: 'desktop' } },
       async resolve() { return credential },
     }) as unknown as ReturnType<TraeUsageRouteOptions['store']>
-    deps.creditsOfAccount = async () => balance(10)
+    const read: string[] = []
+    deps.creditsOfAccount = async (_region, id) => { read.push(id); return balance(10) }
 
     const rows = await traeAccountCredits(deps, 'cn')
-    expect(rows.map(row => row.accountName)).toEqual(['Domestic'])
+    expect(rows.map(row => row.accountName)).toEqual(['Domestic', 'Second'])
+    // Both rows are read BY ID, the bound one included: that is what keeps two
+    // rows from reporting the same account's figure (issue #74 follow-up).
+    expect(read).toEqual(['cn-1', 'cn-2'])
+    expect(rows.every(row => row.generalAvailable === 10)).toBe(true)
   })
 })
 
@@ -1486,8 +1494,15 @@ describe('toCredits per-pack expiry', () => {
   })
 })
 
-describe('enterprise panel only offers accounts that can bill it', () => {
-  /** Route whose store knows one tenant account and one personal one. */
+describe('the single CN panel offers every account on this machine', () => {
+  /**
+   * CN-ONLY: the enterprise tab and the international tab are gone, so the
+   * account-list filter that used to hide one account from one of them no
+   * longer exists. What must still hold is that the ONE panel hides nothing:
+   * a tenant account and a personal account are both billable by the same CN
+   * gateway, and an account the user signed in must not silently vanish from
+   * the only tab there is.
+   */
   function twoAccounts(): TraeUsageRouteOptions {
     const deps = makeRoute()
     deps.store = () => ({
@@ -1503,25 +1518,16 @@ describe('enterprise panel only offers accounts that can bill it', () => {
     return deps
   }
 
-  it('lists only the tenant account on the enterprise tab', async () => {
-    const result = await traeWebUsage(twoAccounts(), 'enterprise')
-    expect(result.status).toBe('signed-in')
-    if (result.status !== 'signed-in') return
-    expect(result.accounts.map(account => account.accountName)).toEqual(['Tenant User'])
-  })
-
-  it('still lists both accounts on the domestic tab', async () => {
-    // The same credentials serve the consumer pool, so nothing is hidden there.
+  it('lists a tenant account and a personal account side by side', async () => {
     const result = await traeWebUsage(twoAccounts(), 'cn')
     expect(result.status).toBe('signed-in')
     if (result.status !== 'signed-in') return
     expect(result.accounts.map(account => account.accountName)).toEqual(['Tenant User', 'Personal User'])
   })
 
-  it('filters the signed-OUT document too', async () => {
-    // Regression guard: the account list is spliced into BOTH response shapes.
-    // Filtering only the signed-in one is exactly the bug that left a personal
-    // account visible on the enterprise tab after a restart.
+  it('carries the account list on the signed-OUT document too', async () => {
+    // Regression guard: the list is spliced into BOTH response shapes, so a
+    // signed-out card still tells the user which accounts are on disk.
     const deps = twoAccounts()
     deps.store = () => ({
       async accounts() {
@@ -1530,31 +1536,29 @@ describe('enterprise panel only offers accounts that can bill it', () => {
       async status() { return { state: 'signed-out' } },
       async diagnose() { return { tried: [], failures: [] } },
     }) as unknown as ReturnType<TraeUsageRouteOptions['store']>
-    const result = await traeWebUsage(deps, 'enterprise')
+    const result = await traeWebUsage(deps, 'cn')
     expect(result.status).toBe('signed-out')
     if (result.status !== 'signed-out') return
-    expect(result.accounts).toEqual([])
+    expect(result.accounts.map(account => account.accountName)).toEqual(['Personal User'])
   })
-})
 
-describe('enterprise panel exposes no credit figure', () => {
-  it('reports the absence explicitly instead of the consumer packs', async () => {
-    // The consumer snapshot is the PERSONAL balance. Rendering it under an
-    // enterprise heading would be read as the tenant's spend, so the panel does
-    // not read it at all and says why.
+  it('reports a credit figure for a tenant account, because the CN gateway bills it', async () => {
+    // The removed enterprise panel withheld the balance on purpose: the figure
+    // it could read was the PERSONAL one. On the CN panel there is no such
+    // confusion — the tenant account bills through the same gateway — so the
+    // panel must show the number rather than an apology.
     const deps = makeRoute({ fetchImpl: async () => new Response(JSON.stringify({ summary: { total_amount: 999, consumed_amount: 1 }, packs: [] }), { status: 200 }) })
     deps.store = () => ({
       async accounts() { return [{ id: 'tenant-1', accountName: 'Tenant User', edition: 'cn', enterprise: true, region: 'cn', source: 'desktop', tokenExpiresAtMs: expiresAtMs, selected: true }] },
       async status() { return { state: 'signed-in', edition: 'cn', expiresAtMs: Date.now() + 1000, source: 'desktop' } },
       async resolve() { return { ...credential, edition: 'cn' } },
     }) as unknown as ReturnType<TraeUsageRouteOptions['store']>
-    const result = await traeWebUsage(deps, 'enterprise')
+    const result = await traeWebUsage(deps, 'cn')
     expect(result.status).toBe('signed-in')
     if (result.status !== 'signed-in') return
-    expect(result.creditsUnavailable).toBe('enterprise')
-    expect(result.credits).toBeUndefined()
+    expect(result).not.toHaveProperty('creditsUnavailable')
+    expect(result.credits).toBeDefined()
     expect(result.creditsError).toBeUndefined()
-    expect(result.checkin).toBeUndefined()
   })
 })
 

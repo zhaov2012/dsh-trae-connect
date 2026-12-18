@@ -278,7 +278,7 @@ export class TraeUsageClient {
     if (credential === undefined || credential.accessToken === '') {
       throw new Error('Trae credential is not available; cannot query usage')
     }
-    const origin = await this.currentRegion() === 'ai' ? 'https://www.trae.ai' : 'https://www.trae.cn'
+    const origin = 'https://www.trae.cn'
     return {
       'Authorization': `Cloud-IDE-JWT ${credential.accessToken}`,
       'Content-Type': 'application/json',
@@ -308,41 +308,20 @@ export class TraeUsageClient {
   }
 
   /**
-   * Subscription/pay status of an international (ai) account. The CN region
-   * never calls this (its contract is unverified there); the ai region uses
-   * this instead of the Work-credit `snapshot`.
+   * Subscription/pay status.
+   *
+   * The pay contract was only ever verified for the international (ai) region.
+   * This build serves the domestic (CN) service only, so the view is refused
+   * LOCALLY: no request leaves the machine. The method stays on the client
+   * shape so the account-level pay view keeps its typed contract.
    */
   async payStatus(signal?: AbortSignal): Promise<TraePayStatus> {
-    const region = await this.currentRegion()
-    if (region !== 'ai') throw new Error('Trae pay status is only available for the international (ai) region')
-    const payload = await this.post<Record<string, unknown>>('/trae/api/v1/pay/ide_user_pay_status', {}, signal)
-    const flag = (key: string): boolean => payload[key] === true
-    const trial = typeof payload['trial_status'] === 'object' && payload['trial_status'] !== null
-      ? payload['trial_status'] as Record<string, unknown>
-      : {}
-    const fissionStart = asNumber(payload['solo_fission_start_time'])
-    const fissionExpire = asNumber(payload['solo_fission_expire_time'])
-    const fissionMax = asNumber(payload['solo_fission_max_usage'])
-    const payIdentity = asNumber(payload['user_pay_identity'])
-    const payIdentityStr = typeof payload['user_pay_identity_str'] === 'string' && payload['user_pay_identity_str'].trim() !== ''
-      ? payload['user_pay_identity_str'].trim()
-      : undefined
-    return {
-      isDollarUsageBilling: flag('is_dollar_usage_billing'),
-      hasPackage: flag('has_package'),
-      isPayFreshman: flag('is_pay_freshman') || flag('is_pay_freshman_v2'),
-      inTrial: trial['is_in_trial'] === true,
-      trialEndTimeMs: asNumber(trial['trial_end_time']) ?? 0,
-      enableSoloLite: flag('enable_solo_lite'),
-      enableSoloBuilder: flag('enable_solo_builder'),
-      enableSoloCoder: flag('enable_solo_coder'),
-      enableSoloWeb: flag('enable_solo_web'),
-      ...payIdentity === undefined ? {} : { payIdentity },
-      ...payIdentityStr === undefined ? {} : { payIdentityStr },
-      ...fissionStart === undefined || fissionExpire === undefined || fissionMax === undefined ? {} : {
-        fission: { startTimeMs: fissionStart, expireTimeMs: fissionExpire, maxUsage: fissionMax },
-      },
-    }
+    // Resolve the region FIRST: a US credential has to fail with the typed
+    // unsupported-region error (issue #66), not with the generic "not served"
+    // message below, or a caller cannot tell "your account is out of scope"
+    // from "this build does not implement the call".
+    await this.currentRegion()
+    throw new Error('Trae pay status is only available for the international (ai) region, which this build does not serve')
   }
 
   /**

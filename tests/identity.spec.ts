@@ -161,22 +161,22 @@ describe('Trae persisted identity', () => {
     expect(value.platform).toBe('linux')
   })
 
-  it('resolves product.json for international editions too on win32', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'trae-sg-')); cleanup.push(root)
+  it('resolves product.json for the CN edition too on win32', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'trae-cn-')); cleanup.push(root)
     const storage = join(root, 'User', 'globalStorage', 'storage.json')
     await mkdir(join(root, 'User', 'globalStorage'), { recursive: true })
     await writeFile(storage, JSON.stringify({ 'telemetry.devDeviceId': 'device-stable', 'telemetry.machineId': 'telemetry-machine' }))
-    const productDir = join(root, 'local', 'Programs', 'Trae', 'resources', 'app')
+    const productDir = join(root, 'local', 'Programs', 'Trae CN', 'resources', 'app')
     await mkdir(productDir, { recursive: true })
     await writeFile(join(productDir, 'product.json'), JSON.stringify({ appVersion: '9.9.9' }))
-    // The international desktop install's product.json is now read (it feeds
-    // x-app-version on the SG gateway); an edition whose install dir has no
-    // product.json still degrades to an absent appVersion.
-    const sg = await readTraeIdentity({ edition: 'sg', path: storage, source: 'desktop' }, { platform: 'win32', home: root, env: { LOCALAPPDATA: join(root, 'local') } })
-    expect(sg.appVersion).toBe('9.9.9')
-    expect(sg.platform).toBe('win32')
-    const soloSg = await readTraeIdentity({ edition: 'solo-sg', path: storage, source: 'desktop' }, { platform: 'win32', home: root, env: { LOCALAPPDATA: join(root, 'local') } })
-    expect(soloSg.appVersion).toBeUndefined()
+    // The CN desktop install's product.json is read (it feeds x-app-version);
+    // an edition whose install dir has no product.json still degrades to an
+    // absent appVersion.
+    const cn = await readTraeIdentity({ edition: 'cn', path: storage, source: 'desktop' }, { platform: 'win32', home: root, env: { LOCALAPPDATA: join(root, 'local') } })
+    expect(cn.appVersion).toBe('9.9.9')
+    expect(cn.platform).toBe('win32')
+    const solo = await readTraeIdentity({ edition: 'solo', path: storage, source: 'desktop' }, { platform: 'win32', home: root, env: { LOCALAPPDATA: join(root, 'local') } })
+    expect(solo.appVersion).toBeUndefined()
   })
 
   it('picks the first present candidate, skipping missing editions (Windows SOLO-only machine)', async () => {
@@ -317,9 +317,9 @@ describe('CLI-only identity (WSL2 / traecli machines)', () => {
     expect(identity.machineId).toBe('desktop-machine')
   })
 
-  it('reads the international CLI home for the ai region', async () => {
-    const home = await cliOnlyHome('.trae')
-    const identity = await readTraeCliIdentity('solo-sg', { platform: 'linux', home, env: {} })
+  it('reads the CN CLI home for the SOLO edition', async () => {
+    const home = await cliOnlyHome('.trae-cn')
+    const identity = await readTraeCliIdentity('solo', { platform: 'linux', home, env: {} })
     expect(identity.appVersion).toBe('1.0.31')
     expect(identity.deviceId).toBe('7ac9d0d8-0810-43bc-870b-ffe2b51a8333')
   })

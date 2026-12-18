@@ -13,7 +13,7 @@
  * `signed-out` forever — signing in again did not help, because the new
  * credential has no top-level host either.
  *
- * @module dsh-connect-trae/tests/credential-host
+ * @module dsh-trae-connect/tests/credential-host
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeTraeCredential } from '../src/auth.ts'

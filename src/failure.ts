@@ -12,7 +12,7 @@
  * "region not served" verdict keep their meaning when they cross the route
  * boundary. Only failures that carry no status of their own stay 500.
  *
- * @module dsh-connect-trae/failure
+ * @module dsh-trae-connect/failure
  */
 
 import { TraeUnsupportedRegionError, TRAE_UNSUPPORTED_REGION_CODE } from './region.ts'

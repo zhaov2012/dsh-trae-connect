@@ -9,7 +9,7 @@
  * worthless; printing it whole would leak the user's name. So the user segment
  * is replaced and the meaningful tail is preserved.
  *
- * @module dsh-connect-trae/redact
+ * @module dsh-trae-connect/redact
  */
 
 /**

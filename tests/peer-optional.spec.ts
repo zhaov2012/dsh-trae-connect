@@ -3,7 +3,7 @@
  * survive a full restart, and it did not.
  *
  * WHAT HAPPENED. Installation reported success (`generation-install: promoted
- * to dsh-connect-trae+4.6.1+…`) and then failed one line later:
+ * to dsh-trae-connect+4.6.1+…`) and then failed one line later:
  *
  *     generation-install: generation peer validation failed:
  *     @earendil-works/pi-ai does not resolve from the generation or

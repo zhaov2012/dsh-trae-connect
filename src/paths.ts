@@ -1,7 +1,16 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export type TraeEdition = 'cn' | 'sg' | 'solo' | 'solo-sg'
+/**
+ * Which Trae product an installation is.
+ *
+ * CN-only fork: the international desktop installs (`sg`, `solo-sg`) are not
+ * probed at all — a foreign install would only produce a credential this
+ * build refuses anyway, and probing it costs a filesystem scan on every
+ * refresh. `solo` stays because TRAE SOLO CN is a CN product with its own
+ * directory name and its own refresh contract.
+ */
+export type TraeEdition = 'cn' | 'solo'
 
 /**
  * Where a local sign-in was persisted. `desktop` candidates hold an Electron
@@ -19,9 +28,7 @@ export interface TraeStorageCandidate {
 /** The macOS app-support directory name each edition writes, per edition. */
 export const APP_NAMES: Readonly<Record<TraeEdition, string>> = {
   cn: 'Trae CN',
-  sg: 'Trae',
   solo: 'TRAE SOLO CN',
-  'solo-sg': 'TRAE SOLO',
 }
 
 /**
@@ -30,7 +37,7 @@ export const APP_NAMES: Readonly<Record<TraeEdition, string>> = {
  * home (observed on macOS as `~/.trae-cn`) rather than an `Application Support`
  * entry, so a machine with only the CLI installed has no `storage.json` at all.
  */
-const CLI_HOME_NAMES: readonly string[] = ['.trae-cn', '.trae']
+const CLI_HOME_NAMES: readonly string[] = ['.trae-cn']
 
 /** Basename of the CLI's persisted bare JWT. */
 export const TRAE_CLI_TOKEN_FILENAME = 'trae-jwt-token'
@@ -44,9 +51,7 @@ export const TRAE_CLI_TOKEN_FILENAME = 'trae-jwt-token'
  */
 const LINUX_APP_NAMES: Readonly<Record<TraeEdition, readonly string[]>> = {
   cn: ['trae-cn', 'Trae CN', 'trae', 'Trae'],
-  sg: ['trae', 'Trae'],
   solo: ['trae-solo-cn', 'TRAE SOLO CN'],
-  'solo-sg': ['trae-solo', 'TRAE SOLO'],
 }
 
 /**
@@ -71,9 +76,7 @@ const LINUX_APP_NAMES: Readonly<Record<TraeEdition, readonly string[]>> = {
  */
 const WINDOWS_APP_NAMES: Readonly<Record<TraeEdition, readonly string[]>> = {
   cn: ['Trae CN', 'trae-cn'],
-  sg: ['Trae'],
   solo: ['TRAE SOLO CN', 'trae-solo-cn'],
-  'solo-sg': ['TRAE SOLO'],
 }
 
 /**
@@ -94,7 +97,7 @@ export function traeStorageCandidates(
   env: NodeJS.ProcessEnv = process.env,
 ): TraeStorageCandidate[] {
   const result: TraeStorageCandidate[] = []
-  for (const edition of ['cn', 'sg', 'solo', 'solo-sg'] as const) {
+  for (const edition of ['cn', 'solo'] as const) {
     const app = APP_NAMES[edition]
     let roots: string[]
     let appNames: readonly string[]
@@ -122,10 +125,9 @@ export function traeStorageCandidates(
 }
 
 /**
- * Candidate CLI token paths. Only CN/SOLO editions are targeted here for the
- * same reason the store ignores SG desktop installs, and `.trae-cn` is mapped
- * to `cn` while `.trae` is the CLI's international home and is therefore
- * skipped by the store's edition filter.
+ * Candidate CLI token paths. Only the CN CLI home is targeted here: the
+ * international CLI home (`.trae`) belongs to a service this build does not
+ * serve, so probing it would only ever surface a credential that is refused.
  *
  * The CLI home is a dotfile directory directly under `$HOME` on every platform
  * observed so far, but this is only verified on macOS; the Windows and Linux
@@ -148,11 +150,7 @@ export function traeCliCandidates(
   const result: TraeStorageCandidate[] = []
   for (const root of roots) {
     for (const name of CLI_HOME_NAMES) {
-      // `.trae-cn` is the CN CLI home. `.trae` is kept as a low-priority
-      // fallback so a renamed CN home is still discovered on a machine that has
-      // no international install; the store filters by edition afterwards.
-      const edition: TraeEdition = name === '.trae-cn' ? 'cn' : 'sg'
-      result.push({ edition, path: join(root, name, TRAE_CLI_TOKEN_FILENAME), source: 'cli' })
+      result.push({ edition: 'cn', path: join(root, name, TRAE_CLI_TOKEN_FILENAME), source: 'cli' })
     }
   }
   return result

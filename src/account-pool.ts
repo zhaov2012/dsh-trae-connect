@@ -23,7 +23,7 @@
  *   4. **快过期的额度排在额度多的前面**（workbuddy issue #70 的教训）：如果
  *      按额度总额优先，一个当天要清零的账号永远排不到，那笔额度必然作废。
  *
- * @module dsh-connect-trae/account-pool
+ * @module dsh-trae-connect/account-pool
  */
 
 import type { TraeModelInfo } from './catalog.ts'

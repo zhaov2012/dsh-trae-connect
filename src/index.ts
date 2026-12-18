@@ -1,7 +1,7 @@
 import { createAutoCheckin } from './auto-checkin.ts'
 import { readAutoCheckin, writeAutoCheckin } from './auto-checkin-store.ts'
 /**
- * `dsh-connect-trae` — the Host half: one bundle, three providers, no
+ * `dsh-trae-connect` — the Host half: one bundle, three providers, no
  * plugin-to-plugin interoperation.
  *
  * SCOPE BOUNDARY (deliberate; see README 「与其它插件的关系」):
@@ -30,8 +30,6 @@ import {
   displayNameOfTraeProvider,
   regionOfTraeProvider,
   routeOfTraeProvider,
-  TRAE_AI_PROVIDER,
-  TRAE_ENTERPRISE_PROVIDER,
   TRAE_PROVIDER,
   TRAE_PROVIDER_DISPLAY_NAMES,
   TRAE_PROVIDER_IDS,
@@ -46,10 +44,11 @@ import { piAiRuntimeInfo } from './pi-ai-runtime.ts'
 import type { TraeActivityDiscount } from './promo.ts'
 import { applyImageSelection, applyUnreachableVerdict, deriveCatalog, discoveredCatalog, displayedCatalog, FALLBACK_CONTEXT_WINDOW, FALLBACK_TRAE_MODELS, fallbackModelsFor, mergeTraeModelSources, sanitizeCatalog, servedContextWindow, TraeCatalog, traeInputModalities, traeModelDisplayName, withChatCallableFunctions, type TraeModelInfo } from './catalog.ts'
 import { refreshTraeCredential, type TraeRefreshDevice } from './refresh.ts'
+import { loadTraeWebIdentity, traeWebDeviceOf, TraeWebLoginManager } from './web-login.ts'
 import { checkinDeviceIdOf, checkinRetryDeviceIdOf, readTraeIdentity, resolveTraeIdentity, type TraeIdentity } from './identity.ts'
 import { traeStorageCandidates, type TraeEdition } from './paths.ts'
 import { orderTraeModels } from './model-order.ts'
-import { panelOfProvider, providerOfPanel, regionOfCredential, regionOfEdition, regionOfHost, regionOfPanel, regionOfUserRegion, REGION_GATEWAYS, TRAE_ENTERPRISE_HOST, TRAE_PANELS, type TraePanel, type TraeRegion, type TraeRegionGateways } from './region.ts'
+import { panelOfProvider, providerOfPanel, regionOfCredential, regionOfEdition, regionOfHost, regionOfPanel, regionOfUserRegion, REGION_GATEWAYS, TRAE_PANELS, type TraePanel, type TraeRegion, type TraeRegionGateways } from './region.ts'
 import { createTraeShim } from './shim.ts'
 import type { TraeShim, TraeShimPool, TraeShimRoute } from './shim.ts'
 import { applyOfficialRoster, TraeOfficialRosterClient } from './official-roster.ts'
@@ -81,8 +80,6 @@ export {
   displayNameOfTraeProvider,
   regionOfTraeProvider,
   routeOfTraeProvider,
-  TRAE_AI_PROVIDER,
-  TRAE_ENTERPRISE_PROVIDER,
   TRAE_PROVIDER,
   TRAE_PROVIDER_DISPLAY_NAMES,
   TRAE_PROVIDER_ID_DISPLAY_NAMES,
@@ -118,7 +115,7 @@ export {
   type TraeRegion,
   type TraeRegionGateways,
 } from './region.ts'
-export { applyContextBudgets, applyImageSelection, applyUnreachableVerdict, deriveCatalog, discoveredCatalog, FALLBACK_CONTEXT_WINDOW, FALLBACK_TRAE_MODELS, FALLBACK_TRAE_MODELS_AI, fallbackModelsFor, isPromotableWireModel, mergeTraeModelSources, sanitizeCatalog, servedContextWindow, TraeCatalog, traeInputModalities, traeModelDisplayName, withChatCallableFunctions, type TraeContextBudget, type TraeInputModality, type TraeModelInfo, type TraeWireModel } from './catalog.ts'
+export { applyContextBudgets, applyImageSelection, applyUnreachableVerdict, deriveCatalog, discoveredCatalog, FALLBACK_CONTEXT_WINDOW, FALLBACK_TRAE_MODELS, fallbackModelsFor, isPromotableWireModel, mergeTraeModelSources, sanitizeCatalog, servedContextWindow, TraeCatalog, traeInputModalities, traeModelDisplayName, withChatCallableFunctions, type TraeContextBudget, type TraeInputModality, type TraeModelInfo, type TraeWireModel } from './catalog.ts'
 export { decryptTraeStorageValue, parseTraeAuthValue, parseTraeStorageDocument } from './decrypt.ts'
 export { identityHeaders, pickTraeStorageIdentity, readTraeCliIdentity, readTraeIdentity, resolveTraeIdentity, type TraeIdentity } from './identity.ts'
 export { parseObservedModelConfig, type TraeObservedModelConfig } from './model-config.ts'
@@ -190,7 +187,7 @@ import {
   type ToolsServiceLike,
 } from './image-tool.ts'
 
-export const name = 'dsh-connect-trae'
+export const name = 'dsh-trae-connect'
 export const inject = ['llm']
 /**
  * Settings namespace, as a plain lowercase literal. DSH 0.1.2 removed the
@@ -198,8 +195,8 @@ export const inject = ['llm']
  * consumer of this constant takes it as a kebab string — so no branding is
  * needed. It is the FALLBACK namespace; the namespace the host actually serves
  * comes from {@link settingsNamespaceOf} (0.1.7 keys settings by the Loader
- * entry id, which a profile patch may mount as `dsh-connect-trae` or
- * `include:dsh-connect-trae`).
+ * entry id, which a profile patch may mount as `dsh-trae-connect` or
+ * `include:dsh-trae-connect`).
  */
 export const TRAE_SETTINGS_NS = 'trae'
 
@@ -208,7 +205,7 @@ export const TRAE_SETTINGS_NS = 'trae'
  *
  * On DSH 0.1.7 `SettingsForms.describe()` keys every namespace by the Loader
  * entry id, and the harness looks a provider's namespace up by EXACT match —
- * advertising `trae` while the host serves `include:dsh-connect-trae` made the
+ * advertising `trae` while the host serves `include:dsh-trae-connect` made the
  * provider read as "not configured": its configure affordance and model
  * discovery both silently went dead.
  *
@@ -300,7 +297,7 @@ export interface TraeRegionState {
 
 export interface Config {
   authFile?: string
-  edition?: 'auto' | 'cn' | 'sg' | 'solo' | 'solo-sg'
+  edition?: 'auto' | 'cn' | 'solo'
   /**
    * @deprecated Legacy single-slot account selector from before the dual
    * provider split. It is attributed to whichever region the account actually
@@ -309,8 +306,8 @@ export interface Config {
    */
   accountId?: string
   /**
-   * Per-region account selections, keyed `cn` | `ai`. Each region's tab writes
-   * its own slot; tokens remain outside settings.
+   * Per-panel account selections, keyed `cn`. The panel's tab writes its own
+   * slot; tokens remain outside settings.
    */
   accounts?: Partial<Record<TraePanel, string>>
   /**
@@ -364,9 +361,8 @@ export interface Config {
    */
   refreshIntervalMinutes?: TraeRefreshIntervalMinutes
   /**
-   * Per-region model state, keyed `cn` | `ai`. The CN and international apps
-   * expose different rosters, so each keeps its own directory and selection
-   * and switching accounts never drops the other region's picks.
+   * Per-panel model state, keyed `cn`. The panel keeps its own directory and
+   * selection, so switching accounts never drops the saved picks.
    */
   regions?: Partial<Record<TraePanel, TraeRegionState>>
   /**
@@ -389,16 +385,10 @@ export interface Config {
  * One panel's saved state. A config written before the region split has only
  * the flat fields: those were always captured from the CN endpoint (the
  * plugin had no international support), so they are read as the CN state and
- * only when no explicit CN slot exists. The ai region never inherits them —
- * that inheritance is exactly the bug where a stale CN directory would be
- * intersected with the international catalog and silently drop the user's
- * picks (the same failure workbuddy fixed with its region split).
+ * only when no explicit CN slot exists.
  *
- * Keyed by PANEL (`cn` | `enterprise` | `ai`), because each panel carries its
- * own switch, account binding and model selection. `enterprise` has no legacy
- * equivalent: it starts from an EMPTY state (its own directory, its own model
- * picks) and never inherits CN's, so switching it on cannot silently activate
- * a model list the user never chose for the tenant pool.
+ * Keyed by PANEL (`cn`), because a panel carries its own switch, account
+ * binding and model selection.
  */
 export function regionStateOf(config: Config, panel: TraePanel): TraeRegionState {
   // Unwrap first: on DSH 0.1.7 a volatile-marked field arrives as a `{get(): T}`
@@ -421,20 +411,14 @@ export function regionStateOf(config: Config, panel: TraePanel): TraeRegionState
  * Whether one panel's provider is switched on (issue #11). Opt-out semantics:
  * only an explicit `false` disables it, so every config written before this
  * switch existed — including the pre-region-split flat fields, which never
- * carry `enabled` — keeps both providers running exactly as before. The card
+ * carry `enabled` — keeps the provider running exactly as before. The card
  * reads the same rule through `regionEnabledOf`, so the two halves can never
  * disagree about a region's state.
- *
- * The ENTERPRISE panel is the one deliberate exception: it defaults OFF. A
- * consumer-only account (`tenant 7o2d894p7dr0o4`) cannot use that pool at all,
- * so opting every existing user into a second CN provider would put a route in
- * their model picker that fails on first use. It is switched on from its card
- * tab, by someone whose account actually belongs to a tenant.
  */
 export function regionEnabled(config: Config, panel: TraePanel): boolean {
   const stored = regionStateOf(config, panel).enabled
   if (stored !== undefined) return stored !== false
-  return panel !== 'enterprise'
+  return true
 }
 
 /**
@@ -565,14 +549,10 @@ const modelConfig = z.object({
 })
 
 /**
- * One panel's saved state. Panels are keyed `cn | enterprise | ai` — see
- * {@link TraePanel}; `enterprise` is a second CN provider with its own switch,
- * account binding and model selection.
+ * One panel's saved state. Panels are keyed `cn` — see {@link TraePanel}.
  */
 const regionStateConfig = z.object({
-  // Enterprise defaults OFF: a consumer-only account cannot use that pool, so
-  // opting every existing user into it would put a failing route in their model
-  // picker. Everything else keeps opt-out semantics (`false` withdraws it).
+  // Opt-out semantics: only an explicit `false` withdraws the panel.
   enabled: z.boolean().description('Whether this panel\'s provider is offered to DSH (false withdraws it entirely)'),
   lastCatalog: z.array(modelConfig).default([]),
   enabledModelIds: z.array(z.string()).default([]),
@@ -635,16 +615,11 @@ const regionStateConfig = z.object({
 
 const accountSelectionConfig = z.object({
   cn: z.string().description('Selected domestic (CN) account id (never a token)'),
-  ai: z.string().description('Selected international account id (never a token)'),
-  // The enterprise panel draws on the SAME cn credentials but keeps its own
-  // binding: pointing the consumer tab at a personal account must not move the
-  // tenant tab. Absent means "this region's default", exactly like the others.
-  enterprise: z.string().description('Selected account id for the CN enterprise pool (never a token)'),
 })
 
 export const Config: z<Config> = z.object({
   authFile: asVolatile(z.string().description('Optional Trae storage.json path override')),
-  edition: asVolatile(z.union(['auto', 'cn', 'sg', 'solo', 'solo-sg']).default('auto').description('Trae edition hint')),
+  edition: asVolatile(z.union(['auto', 'cn', 'solo']).default('auto').description('Trae edition hint')),
   accountId: z.string().description('Deprecated: pre-split account selector, attributed to its own region'),
   // The cast is required because `asVolatile` returns `z<T>` with `T` inferred
   // from the wrapped schema, which is narrower than the optional
@@ -689,8 +664,8 @@ export const Config: z<Config> = z.object({
       .default(TRAE_REFRESH_INTERVAL_DEFAULT_MINUTES)
       .description('自动刷新间隔（分钟）：卡片与输入框读数共用。可选 1 / 5 / 10 / 30 / 60，默认 5。每次刷新会读取用量（两次只读的上游请求），间隔越短请求越频繁。'),
   ) as unknown as z<TraeRefreshIntervalMinutes>,
-  accounts: asVolatile(accountSelectionConfig.description('Per-panel account selections, keyed cn | enterprise | ai')) as z<Partial<Record<TraePanel, string>>>,
-  regions: asVolatile(z.dict(regionStateConfig).default({}).description('Per-panel model directory and selection, keyed cn | enterprise | ai')),
+  accounts: asVolatile(accountSelectionConfig.description('Per-panel account selections, keyed cn')) as z<Partial<Record<TraePanel, string>>>,
+  regions: asVolatile(z.dict(regionStateConfig).default({}).description('Per-panel model directory and selection, keyed cn')),
   lastCatalog: z.array(modelConfig).description('Deprecated: pre-region-split CN model directory') as z<TraeModelInfo[]>,
   enabledModelIds: z.array(z.string()).default([]).description('Deprecated: pre-region-split CN selection'),
   contextBudgets: z.dict(z.number().step(1).min(1)).default({}).description('Deprecated: pre-region-split CN context budgets'),
@@ -699,7 +674,7 @@ export const Config: z<Config> = z.object({
 })
 
 /** Every region, in card tab order. */
-const REGION_KEYS: readonly TraeRegion[] = ['cn', 'ai']
+const REGION_KEYS: readonly TraeRegion[] = ['cn']
 
 /**
  * Extra claim attempts one account gets after `9074`, and the gap between them.
@@ -771,6 +746,12 @@ interface TraeProviderRouteClient {
 interface TraeRegionStack {
   region: TraeRegion
   store: TraeCredentialStore
+  /**
+   * The browser login of this panel, when the panel has one.
+   *
+   * The CN panel gets one: the flow authenticates a personal Trae CN account.
+   */
+  webLogin?: TraeWebLoginManager | undefined
   catalog: TraeCatalog
   shim: TraeShim
   delegating: TraeDelegatingUpstreamClient
@@ -923,11 +904,8 @@ export function apply(ctx: Context, config: Config): void {
   // live wire map can only ever confirm the ids it happens to know, and
   // filtering against it would let a partial catalog delete the safety net
   // precisely when it is needed. Its ids are the well-known Trae model names.
-  // Region-scoped: the two regions expose different rosters, so an account
-  // must never see the other region's fallback list.
-  // The static fallback list is per REGION (the rosters differ), not per panel:
-  // the enterprise panel reuses the CN list, which is the closest safety net it
-  // has when its own directory has never been refreshed.
+  // Region-scoped: the served region owns its fallback list, so an account
+  // must never see another region's rows.
   const fallbackModels = (value: Config, panel: TraePanel): readonly TraeModelInfo[] =>
     applyImageSelection(fallbackModelsFor(regionOfPanel(panel)), imageSet(value, panel))
   const derive = (value: Config, raw: readonly TraeModelInfo[], panel: TraePanel): readonly TraeModelInfo[] => {
@@ -943,7 +921,7 @@ export function apply(ctx: Context, config: Config): void {
       adjustment => { adjustments.push(adjustment) },
     )
     if (adjustments.length > 0) {
-      ctx.logger.warn(`dsh-connect-trae: remapped ${adjustments.length} stale ${panel} context budget(s) to the live Max`, adjustments)
+      ctx.logger.warn(`dsh-trae-connect: remapped ${adjustments.length} stale ${panel} context budget(s) to the live Max`, adjustments)
     }
     return derived.length > 0 ? derived : fallbackModels(value, panel)
   }
@@ -952,8 +930,7 @@ export function apply(ctx: Context, config: Config): void {
   // `models` list (also CN-only), else the region's fallback.
   const configuredModels = (value: Config, panel: TraePanel): readonly TraeModelInfo[] => {
     const state = regionStateOf(value, panel)
-    // The legacy flat `models` list is CN-only AND consumer-only: the
-    // enterprise pool has no legacy equivalent, so it must not inherit it.
+    // The legacy flat `models` list belongs to the CN panel only.
     return state.lastCatalog?.length ? derive(value, state.lastCatalog, panel)
       : panel === 'cn' && value.models?.length ? derive(value, value.models, panel)
         : fallbackModels(value, panel)
@@ -993,11 +970,9 @@ export function apply(ctx: Context, config: Config): void {
   /**
    * Which account a panel is bound to.
    *
-   * Keyed by PANEL: the enterprise pool draws on the same CN credentials but
-   * keeps its OWN binding, so pointing the consumer tab at a personal account
-   * never moves the enterprise tab (and vice versa). A panel with no explicit
-   * binding falls through to that REGION's default selection, which is the
-   * store's own "preferred account for this region".
+   * Keyed by PANEL: a panel with no explicit binding falls through to that
+   * REGION's default selection, which is the store's own "preferred account
+   * for this region".
    */
   const effectiveAccountFor = (panel: TraePanel, value: Config): string | undefined => {
     // `accounts` is volatile on the 0.1.7 line: the raw value is a live
@@ -1006,9 +981,7 @@ export function apply(ctx: Context, config: Config): void {
     const explicit = unwrapVolatile(value.accounts)?.[panel]
     if (explicit !== undefined) return explicit
     const region = regionOfPanel(panel)
-    // The legacy pre-split selection belongs to its own region's CONSUMER tab,
-    // never to the enterprise one.
-    if (panel === 'enterprise') return undefined
+    // The legacy pre-split selection belongs to its own region's tab.
     return legacyAccountRegion === region ? value.accountId : undefined
   }
 
@@ -1035,22 +1008,19 @@ export function apply(ctx: Context, config: Config): void {
   /**
    * One stack per PANEL.
    *
-   * `cn` and `enterprise` share a credential REGION but not a directory, a wire
-   * map or a model selection: the two pools publish different rosters, so a
-   * shared catalog would let one pool's answer filter the other's models. Each
-   * panel therefore gets its own catalog, wire state, clients and shim routes,
-   * and the credential store below is the only thing they have in common.
+   * Each panel gets its own catalog, wire state, clients and shim routes, so
+   * one pool's answer can never filter another pool's models; the credential
+   * store below is the only thing they have in common.
    */
   const stacks = {} as Record<TraePanel, TraeRegionStack>
   for (const panel of TRAE_PANELS) {
     const region = regionOfPanel(panel)
     /**
-     * Whether tenant (enterprise) accounts are also offered by the CONSUMER
-     * panels.
+     * Whether TENANT accounts are offered by the consumer panel.
      *
-     * Off by default, so a published build offers an enterprise login only
-     * under the enterprise panel. Opt-in per machine, and intentionally not
-     * surfaced in user-facing documentation.
+     * Off by default, so a published build offers a tenant login only when the
+     * machine opts in. Opt-in per machine, and intentionally not surfaced in
+     * user-facing documentation.
      */
     const tenantLocal = process.env['DSH_TRAE_TENANT_IN_CONSUMER'] === '1'
     const catalog = new TraeCatalog(region)
@@ -1083,12 +1053,12 @@ export function apply(ctx: Context, config: Config): void {
       const candidates = authFile === undefined
         ? traeStorageCandidates().filter(item => item.source === 'desktop'
           && (hint !== undefined ? item.edition === hint : regionOfEdition(item.edition) === region))
-        : [{ edition: hint ?? (region === 'ai' ? 'sg' as const : 'solo' as const), path: authFile, source: 'desktop' as const }]
+        : [{ edition: hint ?? ('solo' as const), path: authFile, source: 'desktop' as const }]
       // Desktop storage first; a machine with only the CLI (`traecli`, the WSL2
       // case) has no storage.json at all, and identity resolution falls back to
       // the CLI home's own deterministic identifiers instead of failing every
       // directory refresh and chat request.
-      const cliEdition = hint ?? (region === 'ai' ? 'solo-sg' as const : 'cn' as const)
+      const cliEdition = hint ?? ('cn' as const)
       return resolveTraeIdentity(candidates, cliEdition)
     }
     /**
@@ -1118,33 +1088,61 @@ export function apply(ctx: Context, config: Config): void {
         return undefined
       }
     }
+    /**
+     * The device identity of a BROWSER login.
+     *
+     * It is not a Trae installation's identity — there is no installation. It
+     * is the keypair this plugin minted for the web flow, and the refresh of a
+     * web credential has to be signed with exactly that keypair.
+     */
+    const webDeviceSafe = async (): Promise<TraeRefreshDevice | undefined> => {
+      try {
+        return traeWebDeviceOf(await loadTraeWebIdentity())
+      } catch {
+        return undefined
+      }
+    }
     const store = new TraeCredentialStore({
       region,
-      // The enterprise panel may only bill through a TENANT account. Its store
-      // therefore refuses a personal binding (falls back to the preferred
-      // tenant account) and never picks one by default — the tenant gateway
-      // hands a personal account a full directory, so this is the only place
-      // the difference can be enforced before a turn fails with `4019`.
-      ...panel === 'enterprise' ? { requireTenant: true } : { hideTenantAccounts: !tenantLocal },
+      // Tenant accounts are withheld from this store's account list unless the
+      // machine opts in: they bill a different pool, so the consumer panel
+      // serves the personal accounts.
+      ...{ hideTenantAccounts: !tenantLocal },
       ...unwrapVolatile(config.authFile) === undefined ? {} : { storagePath: unwrapVolatile(config.authFile) },
       edition: unwrapVolatile(config.edition) ?? 'auto',
       // The refresh callback resolves the device identity lazily so an
       // international SOLO account refreshes with its own installation's
       // machine/device ids (the official client sends a DeviceInfo body there).
-      refresh: async credential => refreshTraeCredential(credential, undefined, await refreshDeviceSafe()),
+      refresh: async credential => refreshTraeCredential(
+        credential,
+        undefined,
+        // A WEB credential is bound to the plugin's OWN device identity: the
+        // service checks the refresh proof against the keypair the browser
+        // login sent, and answering `20403 Token device not match` means
+        // "wrong device", not "wrong key". Every other credential belongs to a
+        // Trae app install and keeps using that install's identity.
+        credential.source === 'web' ? await webDeviceSafe() : await refreshDeviceSafe(),
+      ),
     })
+    /**
+     * The browser login of this panel.
+     *
+     * The CN panel has one: the flow signs in a personal Trae CN account.
+     */
+    const webLogin = panel === 'cn'
+      ? new TraeWebLoginManager({
+        importCredential: async credential => { await store.importWebCredential(credential) },
+      })
+      : undefined
     // No baseUrl: the chat gateway follows the selected credential's region
-    // (`trae-api-cn.mchost.guru` for CN, `coresg-normal.trae.ai` for ai).
+    // (`trae-api-cn.mchost.guru` for CN).
     //
-    // The DISCOVERY client is pinned to this PANEL's routing. A tenant pool
-    // publishes a roster of its own (DeepSeek-V4.1-Flash is served only by the
-    // enterprise gateway), so an enterprise-panel discovery that read the
-    // consumer gateway would never see the config_names of its own pool, and
-    // the wire mapping would be absent for every one of them.
+    // The DISCOVERY client is pinned to this PANEL's routing, which is the
+    // consumer SOLO pool: the CN gateway serves every model this build
+    // offers.
     const solo = new TraeSoloUpstreamClient({
       credential: () => store.resolve(),
       identity,
-      ...panel === 'enterprise' ? { route: 'enterprise' as const } : {},
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
     const remoteCatalog = new TraeSoloRemoteCatalogClient({
@@ -1154,54 +1152,15 @@ export function apply(ctx: Context, config: Config): void {
       // so "why am I on a different host" is diagnosable in the log.
       log: (message, detail) => ctx.logger.warn(message, detail),
       /**
-       * The TENANT directory, UNIONED into the consumer one (issue #46).
+       * NO union host: the CN directory is read from the CN host alone.
        *
-       * This is the "reads both pools" half of the routing note below, which
-       * was intent without an implementation: only the consumer host was ever
-       * asked. The `Solo` client above is routed, but THIS one is not — and
-       * `solo.trae.cn`, the primary it lands on, does not publish every model a
-       * tenant credential can call.
-       *
-       * Measured 2026-10-24 on the reporter's live CN tenant credential:
-       * `solo.trae.cn` answered 36 ids with no `DeepSeek-V4.1-Flash-1017`;
-       * `console.enterprise.trae.cn` answered 24 that include it, and the
-       * gateway really dispatching a distinct backend for it
-       * (`deepseek-v4.1-flash-economic-ark`, vs `deepseek-v4.1-flash-ark` for
-       * the plain id) is how issue #46's report was confirmed.
-       *
-       * UNION, never replace, and never a fallback candidate. The primary is
-       * the richer host — 19 of its ids are absent from the tenant answer,
-       * including the `deepseek-v4.1-flash` the reporter has saved — so
-       * replacing it would trade one missing model for nineteen. And a
-       * candidate base cannot work at all: the base loop returns on the first
-       * host that answers, and the primary always answers.
-       *
-       * Gated on a tenant pool being bindable here (an enterprise panel, or a
-       * consumer panel under `DSH_TRAE_TENANT_IN_CONSUMER`). A personal
-       * consumer account has nothing to gain from the tenant host, so it is not
-       * made to pay the extra request.
-       *
-       * The fix is not about 1017 specifically: the tenant host is a second
-       * pool, and every model it alone serves was invisible for the same
-       * reason. Verified against the live hosts: 0 rows lost, 0 duplicated.
-       *
-       * The client decides WHEN to ask it, not this construction site: the
-       * deciding fact is whether the credential being resolved is a tenant one,
-       * which does not exist until `credential()` runs. Gating on the panel here
-       * missed the reporters most likely to hit #46 in the first place — a
-       * consumer store does not hard-exclude tenant accounts (`auth.ts`'s
-       * `offered()` backs off when the filter would hide everything), so a
-       * machine whose only login is a tenant account resolves one under the
-       * Trae panel too, and an enterprise-panel-only gate never opened the
-       * union for it. `unionRegion` additionally keeps an `ai` credential from
-       * asking a `cn` host, which the old `DSH_TRAE_TENANT_IN_CONSUMER` gate on
-       * its own did not.
-       *
-       * Providing the host unconditionally is therefore safe: a personal
-       * credential and an `ai` credential both skip it before any request is
-       * made, so neither pays for a pool it cannot use.
+       * The directory used to be UNIONED with the TENANT (enterprise) one
+       * (issue #46), because the tenant pool serves models the consumer
+       * gateway does not publish. That pool and its gateway
+       * (`console.enterprise.trae.cn`) are gone from this build, so there is
+       * nothing left to union: no request is ever made to a host this build
+       * does not own.
        */
-      unionBaseUrls: [`${TRAE_ENTERPRISE_HOST}/api/remote/v1`],
       unionRegion: 'cn' as const,
     })
     /**
@@ -1219,7 +1178,6 @@ export function apply(ctx: Context, config: Config): void {
     const officialRoster = new TraeOfficialRosterClient({
       credential: () => store.resolve(),
       identity,
-      ...panel === 'enterprise' ? { route: 'enterprise' as const } : {},
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
     // Keep the native llm_utils_chat bridge as the only chat route: unlike the
@@ -1236,15 +1194,9 @@ export function apply(ctx: Context, config: Config): void {
     /**
      * One client + bridge per provider id.
      *
-     * `routeOfTraeProvider` pins each to its billing pool: the consumer ids get
-     * the region gateway exactly as before, `trae-enterprise` gets the tenant
-     * gateway and stamps the `session_id` it requires. The discovery client
-     * below stays UNROUTED on purpose — it owns the roster/probe path and, for
-     * a tenant credential, reads both pools so the shared catalogue keeps every
-     * model either one serves. That second pool is supplied by `unionBaseUrls`
-     * at the catalog client above, which is what makes this paragraph true;
-     * routing THIS client instead would have read one pool and dropped the
-     * other (see the note there, and issue #46).
+     * `routeOfTraeProvider` pins each to its billing pool: the consumer id gets
+     * the region gateway exactly as before. The discovery client below stays
+     * UNROUTED on purpose — it owns the roster/probe path.
      */
     /**
      * Latest successful discovery for this panel, mutated by discoverModels
@@ -1263,7 +1215,6 @@ export function apply(ctx: Context, config: Config): void {
       const client = new TraeSoloUpstreamClient({
         credential: () => store.resolve(),
         identity,
-        route,
         log: (message, detail) => ctx.logger.warn(message, detail),
       })
       const bridge = new TraeSoloBridge(client, catalog, wireResolver, (message, detail) => ctx.logger.warn(message, detail))
@@ -1285,9 +1236,7 @@ export function apply(ctx: Context, config: Config): void {
 
     // Raw Chat is probed on the DOMESTIC panel only: the probe model
     // (`qwen-3.7-plus`) is CN-only, and the gateway stays disabled either way
-    // — SOLO remains the only live path. The enterprise panel is a second view
-    // of the same CN credential, so probing it too would spend a second probe
-    // for the same answer; it reports `disabled` like the international one.
+    // — SOLO remains the only live path.
     if (panel === 'cn') {
       void (async () => {
         try {
@@ -1310,9 +1259,9 @@ export function apply(ctx: Context, config: Config): void {
           })
           primary.upstream.replace(gateway.upstream)
           rawDiagnostic = () => gateway.diagnostic()
-          ctx.effect(() => () => gateway.invalidate(), 'dsh-connect-trae: Raw capability invalidation')
+          ctx.effect(() => () => gateway.invalidate(), 'dsh-trae-connect: Raw capability invalidation')
         } catch (error: unknown) {
-          ctx.logger.warn('dsh-connect-trae: Raw gateway unavailable; continuing with native SOLO tool-call channel', error)
+          ctx.logger.warn('dsh-trae-connect: Raw gateway unavailable; continuing with native SOLO tool-call channel', error)
         }
       })()
     }
@@ -1347,6 +1296,7 @@ export function apply(ctx: Context, config: Config): void {
     stacks[panel] = {
       region,
       store,
+      webLogin,
       catalog,
       shim,
       lastDiscovery: latestDiscovery,
@@ -1396,12 +1346,6 @@ export function apply(ctx: Context, config: Config): void {
               },
             })
           })()
-        if (region === 'ai') {
-          // International accounts are subscription-based: read their pay
-          // status; a failure keeps the row without a subscription figure.
-          state.payStatus = await client.payStatus()
-          return state
-        }
         // CN accounts carry check-in + balances, settled independently so one
         // failure does not take the whole row down.
         const [snapshot, checkin] = await Promise.allSettled([client.snapshot(), client.checkinStatus()])
@@ -1448,8 +1392,10 @@ export function apply(ctx: Context, config: Config): void {
           solo.fetchModels(signal),
           officialRoster.fetch(signal),
         ])
-        // Only the enterprise panel bills the tenant-pool models of source 2.
-        const merged = mergeTraeModelSources(remote, wireModels, { allowTenantConfigured: panel === 'enterprise' })
+        // A `config_source: 2` row is a model a TENANT console configured; it
+        // bills the tenant pool, and this build serves the consumer pool only,
+        // so those rows are never promoted.
+        const merged = mergeTraeModelSources(remote, wireModels, { allowTenantConfigured: false })
         // A row whose function is a NON-chat roster (solo_agent, builder_v3) is
         // not callable through llm_utils_chat BY THAT FUNCTION — asking answers
         // 4011/4001. The row is KEPT and only the function is cleared, so the
@@ -1673,8 +1619,6 @@ export function apply(ctx: Context, config: Config): void {
    */
   const poolCreditCache: Record<TraePanel, Map<string, TraePoolCredits>> = {
     cn: new Map(),
-    enterprise: new Map(),
-    ai: new Map(),
   }
 
   /**
@@ -1692,8 +1636,6 @@ export function apply(ctx: Context, config: Config): void {
    */
   const checkinStateCache: Record<TraePanel, Record<string, { state: TraePoolCheckinState; atMs: number }>> = {
     cn: {},
-    enterprise: {},
-    ai: {},
   }
 
   const poolCreditsOfAccount = async (panel: TraePanel, accountId: string): Promise<TraePoolCredits | undefined> => {
@@ -1883,7 +1825,6 @@ export function apply(ctx: Context, config: Config): void {
         return credential
       },
       identity: () => stack.identity(),
-      route: stack.routeOf(providerOfPanel(panel)),
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
     return { accountId, client: new TraeSoloBridge(client, stack.catalog, stack.wireResolver, (message, detail) => ctx.logger.warn(message, detail)) }
@@ -1978,7 +1919,6 @@ export function apply(ctx: Context, config: Config): void {
           return credential
         },
         identity: () => stack.identity(),
-        route: stack.routeOf(providerOfPanel(panel)),
         log: (message, detail) => ctx.logger.warn(message, detail),
       })
       // The wire resolver is the stack's live one, so a display id resolves to the
@@ -2139,6 +2079,10 @@ export function apply(ctx: Context, config: Config): void {
       return stacks[panel].probeModels(ids)
     },
     rawDiagnostic: panel => stacks[panel].rawDiagnostic(),
+    // The browser login, for the CN consumer panel only — the other panels
+    // answer the route with "not available here" instead of starting a login
+    // whose credential they could not serve.
+    webLogin: panel => stacks[panel].webLogin,
     // CN credit balance of an account that is NOT the bound one, read through a
     // throwaway client so the store's selection (and every in-flight chat
     // request using it) is left alone (issue #25).
@@ -2214,7 +2158,7 @@ export function apply(ctx: Context, config: Config): void {
     /** The handle publishing this panel's provider id. */
     adapters: { provider: string; handle: AdapterRegistrationHandle }[]
     directory?: DirectoryRegistrationHandle
-  }> = { cn: { adapters: [] }, enterprise: { adapters: [] }, ai: { adapters: [] } }
+  }> = { cn: { adapters: [] } }
 
   /** Release every live registration this apply() created. */
   const disposeRegistration = (): void => {
@@ -2554,7 +2498,7 @@ export function apply(ctx: Context, config: Config): void {
       // future mismatch is visible in the log instead of only as a crash.
       const piAi = piAiRuntimeInfo()
       ctx.logger.info(
-        `dsh-connect-trae: pi-ai ${piAi.version ?? 'unknown'} (${piAi.generation} generation)`
+        `dsh-trae-connect: pi-ai ${piAi.version ?? 'unknown'} (${piAi.generation} generation)`
         + `${piAi.inspected ? '' : ' — not resolved locally, the host supplies it'}`,
       )
       for (const panel of TRAE_PANELS) {
@@ -2607,8 +2551,8 @@ export function apply(ctx: Context, config: Config): void {
           imageSet(current(), panel),
         )
         // Same name the adapter publishes for this provider, rate included
-        // only where it is actually billed (see traeModelDisplayName).
-        const withRate = panel !== 'enterprise'
+        // because the CN pool bills it (see traeModelDisplayName).
+        const withRate = true
         return next.map(model => ({
           id: model.id,
           name: traeModelDisplayName(model, withRate),
@@ -2641,7 +2585,6 @@ export function apply(ctx: Context, config: Config): void {
     } finally {
       if (
         registration.cn.adapters.length === 0
-        || registration.ai.adapters.length === 0
         || registration.cn.directory === undefined
       ) {
         // Registration threw; release whichever half landed. A partially
@@ -2686,13 +2629,13 @@ export function apply(ctx: Context, config: Config): void {
           // after a restart resolve correctly, with no refresh-and-save.
           stack.catalog.set(derive(current(), models, panel))
         } catch (error: unknown) {
-          ctx.logger.warn(`dsh-connect-trae: live ${panel} model directory unavailable; serving the configured catalog`, error)
+          ctx.logger.warn(`dsh-trae-connect: live ${panel} model directory unavailable; serving the configured catalog`, error)
           stack.catalog.set(configuredModels(current(), panel))
         }
         stack.invalidateAdapter()
       })()
     }
   }).catch((error: unknown) => {
-    ctx.logger.error('dsh-connect-trae: loopback shim failed; providers not registered', error)
+    ctx.logger.error('dsh-trae-connect: loopback shim failed; providers not registered', error)
   })
 }

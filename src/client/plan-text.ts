@@ -9,7 +9,7 @@
  * does not always carry, while the row read the per-account state). A second
  * implementation of the same rule is free to drift; there is now exactly one.
  *
- * @module dsh-connect-trae/client/plan-text
+ * @module dsh-trae-connect/client/plan-text
  */
 
 import { traePlanIsPaid } from '../status-paths.ts'

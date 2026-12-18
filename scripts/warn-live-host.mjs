@@ -4,7 +4,7 @@
  * WHY THIS FILE EXISTS — a real incident, 2026-10-24:
  *
  *   The normal developer setup installs this bundle into a profile by
- *   SYMLINK (`node_modules/dsh-connect-trae -> <this repo>`), so the running
+ *   SYMLINK (`node_modules/dsh-trae-connect -> <this repo>`), so the running
  *   DSH host serves THIS repository's `lib/` bytes. Rebuilding therefore
  *   rewrites the client bundle under a live host, which re-imports it — and
  *   that is not a theoretical risk: at 14:40:08 / 14:41:01 / 14:42:16 the
@@ -50,7 +50,7 @@ async function linkedProfiles() {
   const linked = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const bundle = join(profilesRoot, entry.name, 'node_modules', 'dsh-connect-trae')
+    const bundle = join(profilesRoot, entry.name, 'node_modules', 'dsh-trae-connect')
     let target
     try {
       target = await readlink(bundle)
@@ -83,7 +83,7 @@ if (profiles.length > 0 && hosts.length > 0) {
     '',
     '  ⚠️  这次构建会改写正在被 DSH 宿主服务的插件字节。',
     '',
-    `     profile：${profiles.join(', ')}（node_modules/dsh-connect-trae 是指向本仓库的软链）`,
+    `     profile：${profiles.join(', ')}（node_modules/dsh-trae-connect 是指向本仓库的软链）`,
     `     活着的宿主进程：${hosts.length} 个`,
     '',
     '     宿主会重新 import 客户端 bundle。2026-10-24 14:40 这样连崩过三次渲染进程',

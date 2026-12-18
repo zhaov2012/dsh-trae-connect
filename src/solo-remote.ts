@@ -72,10 +72,6 @@ export const TRAE_REMOTE_DIRECTORY_FUNCTIONS: Readonly<Record<TraeRegion, readon
     'solo_agent', 'solo_agent_remote', 'solo_work_remote', 'solo_work_lite', 'chat_v3', 'solo_coder', 'builder_v3',
     'chat', 'inline_chat', 'solo_agent_lite', 'solo_design_lite', 'solo_design_remote',
   ],
-  ai: [
-    'solo_agent', 'solo_agent_remote', 'solo_work_remote', 'solo_work_lite', 'chat_v3', 'solo_coder', 'builder_v3',
-    'chat', 'inline_chat', 'solo_agent_lite', 'solo_design_lite', 'solo_design_remote',
-  ],
 }
 
 export interface TraeSoloRemoteCatalogOptions {
@@ -275,16 +271,11 @@ function strongerCapacityRow(
 }
 
 /**
- * Region-scoped request dressing. The CN portal is `solo.trae.cn` with the
- * CN locale headers; the international directory lives on the shared
- * `coresg-normal.trae.ai` gateway and was verified (2026-09-15) with the
- * English/Singapore headers — both forms are accepted, each region keeps the
- * shape its own portal sends.
+ * Request dressing for the domestic portal. The CN portal is `solo.trae.cn`
+ * with the CN locale headers.
  */
-function remoteDressing(region: TraeRegion): { referer: string; timezone: string; language: string } {
-  return region === 'ai'
-    ? { referer: 'https://coresg-normal.trae.ai/', timezone: 'Asia/Singapore', language: 'en' }
-    : { referer: 'https://solo.trae.cn/', timezone: 'Asia/Shanghai', language: 'zh-cn' }
+function remoteDressing(): { referer: string; timezone: string; language: string } {
+  return { referer: 'https://solo.trae.cn/', timezone: 'Asia/Shanghai', language: 'zh-cn' }
 }
 
 /**
@@ -351,7 +342,7 @@ export class TraeSoloRemoteCatalogClient {
 
   private async headers(region: TraeRegion): Promise<Record<string, string>> {
     const credential = await this.options.credential()
-    const dressing = remoteDressing(region)
+    const dressing = remoteDressing()
     return {
       'Authorization': `Cloud-IDE-JWT ${credential.accessToken}`,
       'Content-Type': 'application/json',

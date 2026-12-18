@@ -147,7 +147,11 @@ describe('credentialOfTransferRecord', () => {
     expect(credential.edition).toBe('cn')
   })
 
-  it('passes refreshExpiresAt through in ms and restores the ai edition from an ai host', () => {
+  it('passes refreshExpiresAt through in ms and gives a foreign host the neutral placeholder', () => {
+    // Only `cn` and `solo` editions exist in this build, so an ai host cannot
+    // be labelled positively. It gets the neutral `cn` placeholder, which is
+    // safe because the region gate skips the record before edition matters —
+    // asserted directly in the merge cases below.
     const credential = credentialOfTransferRecord(siblingRecord({
       domain: 'https://coresg-normal.trae.ai',
       refreshExpiresAt: 1896048000000,
@@ -155,7 +159,8 @@ describe('credentialOfTransferRecord', () => {
     expect(credential).toBeDefined()
     if (credential === undefined) return
     expect(credential.refreshExpiresAtMs).toBe(1896048000000)
-    expect(credential.edition).toBe('sg')
+    expect(credential.edition).toBe('cn')
+    expect(knownRegionOfCredential(credential)).toBe('ai')
   })
 
   it('skips records without a token (the importer\'s skip rule)', () => {
@@ -344,31 +349,19 @@ describe('mergeTransferRecords', () => {
     }
   })
 
-  it('skips the same spoofed domain for the ai region too', () => {
-    const merged = mergeTransferRecords(
-      [siblingRecord({ domain: 'https://trae.ai.evil.com' })] as never[],
-      [0], 'ai',
-    )
-    expect(merged.imported).toBe(0)
-    expect(merged.skipped).toBe(1)
-    expect(merged.changes.size).toBe(0)
-  })
-
-  it('admits a positively classified record in its own region, and rejects it in the other', () => {
+  it('admits a CN record and skips a foreign one, the only region this build serves', () => {
     const cn = mergeTransferRecords([siblingRecord({ domain: 'https://api.trae.cn' })] as never[], [0], 'cn')
     expect(cn.imported).toBe(1)
     expect(cn.skipped).toBe(0)
 
-    const aiInCn = mergeTransferRecords([siblingRecord({ domain: 'https://coresg-normal.trae.ai' })] as never[], [0], 'cn')
-    expect(aiInCn.imported).toBe(0)
-    expect(aiInCn.skipped).toBe(1)
-
-    const ai = mergeTransferRecords([siblingRecord({ domain: 'https://coresg-normal.trae.ai' })] as never[], [0], 'ai')
-    expect(ai.imported).toBe(1)
-
-    const cnInAi = mergeTransferRecords([siblingRecord({ domain: 'https://api.trae.cn' })] as never[], [0], 'ai')
-    expect(cnInAi.imported).toBe(0)
-    expect(cnInAi.skipped).toBe(1)
+    // An ai host classifies as `ai`, which is not the target region, so the
+    // record is skipped even though `credentialOfTransferRecord` gave it the
+    // neutral `cn` edition placeholder.
+    for (const domain of ['https://coresg-normal.trae.ai', 'https://api.traeapi.us']) {
+      const foreign = mergeTransferRecords([siblingRecord({ domain })] as never[], [0], 'cn')
+      expect(foreign.imported, domain).toBe(0)
+      expect(foreign.skipped, domain).toBe(1)
+    }
   })
 
   it('honours the injected judge exactly as the default gate (positive match)', () => {

@@ -37,7 +37,7 @@ import { describe, expect, it, vi } from 'vitest'
 function apply(ctx: any): void {
   try {
     const namespace = 'settings.trae'
-    ctx.effect(() => ctx.locale.register(namespace, { zh: {}, en: {} }), 'dsh-connect-trae: settings copy')
+    ctx.effect(() => ctx.locale.register(namespace, { zh: {}, en: {} }), 'dsh-trae-connect: settings copy')
     const t = ctx.locale.bind(namespace)
 
     const softGet = (name: string): any => ctx.get(name)
@@ -90,7 +90,7 @@ function apply(ctx: any): void {
           const disposers: Array<() => void> = []
           disposers.push(ctx.slots.register({
             name: 'settings.section',
-            id: 'dsh-connect-trae',
+            id: 'dsh-trae-connect',
             order: 30,
             label: () => 'Trae',
             locale: namespace,
@@ -99,16 +99,16 @@ function apply(ctx: any): void {
           try {
             disposers.push(ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
               name: 'settings.section.icon',
-              id: 'dsh-connect-trae',
+              id: 'dsh-trae-connect',
               locale: namespace,
             }, {})))
           } catch (error: unknown) {
-            console.error('[dsh-connect-trae] settings nav icon failed to register (page unaffected):', error)
+            console.error('[dsh-trae-connect] settings nav icon failed to register (page unaffected):', error)
           }
           return () => { for (const dispose of disposers) dispose() }
         })
       } catch (error: unknown) {
-        console.error('[dsh-connect-trae] settings section page failed to register (host provider unaffected):', error)
+        console.error('[dsh-trae-connect] settings section page failed to register (host provider unaffected):', error)
       }
     }
 
@@ -128,14 +128,14 @@ function apply(ctx: any): void {
           { name: 'conversation.input.model.label', priority: -0.25 }, {},
         ))
       } catch (error: unknown) {
-        console.error('[dsh-connect-trae] model label slot failed to register (host provider unaffected):', error)
+        console.error('[dsh-trae-connect] model label slot failed to register (host provider unaffected):', error)
       }
     }
 
     registerModelLabel()
     void t
   } catch (error: unknown) {
-    console.error('[dsh-connect-trae] client card failed to load (host provider unaffected):', error)
+    console.error('[dsh-trae-connect] client card failed to load (host provider unaffected):', error)
   }
 }
 
@@ -205,7 +205,7 @@ describe('client card fallback', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args) })
 
     // The 0.1.7 surface is the ONLY settings path. The mirror serves the
-    // patch-id namespace (`dsh-connect-trae`), not the declared fallback
+    // patch-id namespace (`dsh-trae-connect`), not the declared fallback
     // (`trae`), and the scope must land on it — a legacy `settingsScope`
     // service must be ignored outright.
     const formsGet: string[] = []
@@ -216,7 +216,7 @@ describe('client card fallback', () => {
       get: (name: string) => {
         if (name === 'configForms') {
           return {
-            describe: () => ({ getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-connect-trae' }] } }) }),
+            describe: () => ({ getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-trae-connect' }] } }) }),
             get: (ns: string) => { formsGet.push(ns); return { getSnapshot: () => ({ status: 'ready', value: {}, writable: true }), subscribe: () => () => {}, set: () => Promise.resolve(true) } },
           }
         }
@@ -227,7 +227,7 @@ describe('client card fallback', () => {
     }
 
     expect(() => apply(fakeCtx)).not.toThrow()
-    expect(formsGet).toEqual(['dsh-connect-trae'])
+    expect(formsGet).toEqual(['dsh-trae-connect'])
     expect(legacyBound).toBe(false)
     expect(errors).toHaveLength(0)
 
@@ -266,10 +266,10 @@ describe('client card fallback', () => {
     expect(formsGet).toEqual([])
 
     // The mirror populates (profile reload / describe settling) and notifies.
-    namespaces = [{ ns: 'dsh-connect-trae' }]
+    namespaces = [{ ns: 'dsh-trae-connect' }]
     for (const listener of [...mirrorListeners]) listener()
 
-    expect(formsGet).toEqual(['dsh-connect-trae'])
+    expect(formsGet).toEqual(['dsh-trae-connect'])
     expect(errors).toHaveLength(0)
 
     spy.mockRestore()

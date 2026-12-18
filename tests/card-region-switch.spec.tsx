@@ -15,6 +15,11 @@
  * So: this spec renders the SHIPPED `TraeUsageCard` and clicks the real input.
  * Assert on the settings WRITE (`scope.set`) and on the rendered state, never on
  * internals.
+ *
+ * CN-ONLY: this fork publishes exactly one panel (`TRAE_PANELS === ['cn']`), so
+ * the switch is a single box. The enterprise and international cases that used
+ * to live here were removed with the pools they switched — `tests/cn-only.spec.ts`
+ * is the guard that keeps them from coming back.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -73,28 +78,18 @@ function expand(): void {
 }
 
 /**
- * Expand the card and return its two region switches, in tab order.
+ * The panel switch.
  *
- * Selected by the region each box belongs to, NOT by position: the card also
+ * Selected by the region the box belongs to, NOT by position: the card also
  * carries the "show credits in the main UI" switch (issue #26), and a
  * positional pick would silently start asserting about the wrong control the
- * next time a checkbox is added above them.
+ * next time a checkbox is added above it.
  */
-/**
- * The three panel switches, by name.
- *
- * Looked up by their aria-label rather than by index: the card now renders
- * cn, enterprise and ai in that order, and a positional helper would silently
- * start asserting the enterprise box where it used to assert the ai one.
- */
-function panelSwitches(): Record<'cn' | 'enterprise' | 'ai', HTMLInputElement> {
+function panelSwitch(): HTMLInputElement {
   const boxes = screen.getAllByRole('checkbox', { name: /row\.tabSwitchAria/ }) as HTMLInputElement[]
-  const pick = (key: string): HTMLInputElement => {
-    const box = boxes.find(candidate => (candidate.getAttribute('aria-label') ?? '').includes(key))
-    if (box === undefined) throw new Error(`no switch for ${key} (saw ${boxes.length})`)
-    return box
-  }
-  return { cn: pick('row.tabCn'), enterprise: pick('row.tabEnterprise'), ai: pick('row.tabAi') }
+  const box = boxes.find(candidate => (candidate.getAttribute('aria-label') ?? '').includes('row.tabCn'))
+  if (box === undefined) throw new Error(`no switch for row.tabCn (saw ${boxes.length})`)
+  return box
 }
 
 /** Render the card already expanded — the state most assertions need. */
@@ -113,34 +108,27 @@ function onlyWrite(writes: { field: string; value: unknown }[]): { field: string
 }
 
 describe('TraeUsageCard provider on/off switch', () => {
-  it('renders both tabs checked when nothing is stored', () => {
+  it('renders the tab checked when nothing is stored', () => {
     const { scope } = makeScope({})
     renderOpen(scope)
-    const boxes = panelSwitches()
-    expect(boxes.cn.checked).toBe(true)
-    // Enterprise is OPT-IN: a consumer-only account cannot use that pool, so an
-    // upgrade must not put a failing route in the model picker.
-    expect(boxes.enterprise.checked).toBe(false)
-    expect(boxes.ai.checked).toBe(true)
+    expect(panelSwitch().checked).toBe(true)
   })
 
   it('shows an unchecked box for a region stored as enabled:false', () => {
     // THE REGRESSION: with the whole section passed to the helper, this box
     // rendered checked. It must reflect the stored `false`.
-    const { scope } = makeScope({ regions: { cn: { enabled: false }, ai: { enabled: true } } })
+    const { scope } = makeScope({ regions: { cn: { enabled: false } } })
     renderOpen(scope)
-    const boxes = panelSwitches()
-    expect(boxes.cn.checked).toBe(false)
-    expect(boxes.ai.checked).toBe(true)
+    expect(panelSwitch().checked).toBe(false)
   })
 
   it('writes enabled:false for the clicked region and flips the box', async () => {
     const state = makeScope({})
     renderOpen(state.scope)
-    const { cn } = panelSwitches()
-    expect(cn.checked).toBe(true)
+    const box = panelSwitch()
+    expect(box.checked).toBe(true)
 
-    fireEvent.click(cn)
+    fireEvent.click(box)
 
     // The write must go to the `regions` field and carry only the flag — and it
     // must NOT be nested under another `regions` key.
@@ -150,7 +138,7 @@ describe('TraeUsageCard provider on/off switch', () => {
     expect(write.value).toEqual({ cn: { enabled: false } })
 
     // …and the box the user clicked now reads as unchecked.
-    await vi.waitFor(() => { expect(panelSwitches().cn.checked).toBe(false) })
+    await vi.waitFor(() => { expect(panelSwitch().checked).toBe(false) })
   })
 
   it('re-enables a disabled region and preserves its stored model state', async () => {
@@ -158,27 +146,15 @@ describe('TraeUsageCard provider on/off switch', () => {
       regions: { cn: { enabled: false, enabledModelIds: ['glm-5.2'], contextBudgets: { 'glm-5.2': 200_000 } } },
     })
     renderOpen(state.scope)
-    expect(panelSwitches().cn.checked).toBe(false)
+    expect(panelSwitch().checked).toBe(false)
 
-    fireEvent.click(panelSwitches().cn)
+    fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => { expect(state.writes.length).toBe(1) })
     // Toggling must never discard the user's picks.
     expect(onlyWrite(state.writes).value).toEqual({
       cn: { enabled: true, enabledModelIds: ['glm-5.2'], contextBudgets: { 'glm-5.2': 200_000 } },
     })
-  })
-
-  it('toggles the region whose box was clicked, not the active tab', async () => {
-    const state = makeScope({})
-    renderOpen(state.scope)
-    const { ai } = panelSwitches()
-
-    fireEvent.click(ai)
-
-    await vi.waitFor(() => { expect(state.writes.length).toBe(1) })
-    // Clicking the SECOND box must write `ai`, even though `cn` is the open tab.
-    expect(onlyWrite(state.writes).value).toEqual({ ai: { enabled: false } })
   })
 
   it('does not switch tabs when the box is clicked', async () => {
@@ -188,7 +164,7 @@ describe('TraeUsageCard provider on/off switch', () => {
     renderOpen(state.scope)
     expect(screen.getByRole('tab', { selected: true }).textContent).toContain('row.tabCn')
 
-    fireEvent.click(panelSwitches().ai)
+    fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => { expect(state.writes.length).toBe(1) })
     // Still the CN tab.
@@ -206,7 +182,7 @@ describe('TraeUsageCard provider on/off switch', () => {
   it('disables the boxes when settings are not writable', () => {
     const { scope } = makeScope({}, false)
     renderOpen(scope)
-    for (const box of Object.values(panelSwitches())) expect(box.disabled).toBe(true)
+    expect(panelSwitch().disabled).toBe(true)
   })
 })
 
@@ -222,29 +198,26 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
 
   it('reads the stored flag through a live reference', () => {
     // `regions` (and the slot inside it) both arrive as references on 0.1.7.
-    const { scope } = makeScope({ regions: live({ cn: live({ enabled: false }), ai: live({ enabled: true }) }) })
+    const { scope } = makeScope({ regions: live({ cn: live({ enabled: false }) }) })
     renderOpen(scope)
-    const { cn, ai } = panelSwitches()
-    // Without unwrapping, both would read as enabled — the box would be pinned
-    // checked no matter what the document says.
-    expect(cn.checked).toBe(false)
-    expect(ai.checked).toBe(true)
+    // Without unwrapping, the flag would read as enabled — the box would be
+    // pinned checked no matter what the document says.
+    expect(panelSwitch().checked).toBe(false)
   })
 
-  it('carries the sibling region through the merge instead of dropping it', async () => {
+  it('carries the stored model picks through the merge instead of dropping them', async () => {
     const state = makeScope({
-      regions: live({ cn: live({ enabled: true, enabledModelIds: ['keep-me'] }), ai: live({ enabled: true }) }),
+      regions: live({ cn: live({ enabled: true, enabledModelIds: ['keep-me'] }) }),
     })
     renderOpen(state.scope)
 
-    fireEvent.click(panelSwitches().ai)
+    fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => { expect(state.writes.length).toBe(1) })
     const written = onlyWrite(state.writes).value as Record<string, unknown>
-    // Both regions present, and the untouched sibling keeps its saved picks.
-    expect(Object.keys(written).sort()).toEqual(['ai', 'cn'])
+    expect(Object.keys(written)).toEqual(['cn'])
     expect((written.cn as { enabledModelIds?: unknown }).enabledModelIds).toEqual(['keep-me'])
-    expect((written.ai as { enabled?: unknown }).enabled).toBe(false)
+    expect((written.cn as { enabled?: unknown }).enabled).toBe(false)
     // And no live reference leaked into the document.
     for (const slot of Object.values(written)) {
       expect(typeof (slot as { get?: unknown }).get).toBe('undefined')
@@ -255,7 +228,7 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     // 0.1.7 can accept the call and still not materialize the value: the write
     // resolves while the document is unchanged. The card must SAY so — silence
     // is what makes "the box flips back by itself" so confusing.
-    const state = makeScope({ regions: { cn: { enabled: true }, ai: { enabled: true } } })
+    const state = makeScope({ regions: { cn: { enabled: true } } })
     // A scope that resolves normally but never commits.
     const locked = {
       getSnapshot: state.scope.getSnapshot,
@@ -265,7 +238,7 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     render(<TraeUsageCard t={t} settingsScope={locked as never} />)
     expand()
 
-    fireEvent.click(panelSwitches().ai)
+    fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('row.settingsWriteFailed')
@@ -277,7 +250,7 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     // it) while the document is unchanged — a rejected write reloads Host state
     // and merely returns. Reporting success here is what makes the control flip
     // and then quietly snap back, so the read-back is the guard that catches it.
-    const state = makeScope({ regions: { cn: { enabled: true }, ai: { enabled: true } } })
+    const state = makeScope({ regions: { cn: { enabled: true } } })
     const acceptedButDropped = {
       getSnapshot: state.scope.getSnapshot,
       subscribe: state.scope.subscribe,
@@ -286,7 +259,7 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     render(<TraeUsageCard t={t} settingsScope={acceptedButDropped as never} />)
     expand()
 
-    fireEvent.click(panelSwitches().ai)
+    fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('row.settingsWriteFailed')
@@ -312,6 +285,6 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     // needs the scope, so every write control must be inert rather than absent.
     render(<TraeUsageCard t={t} />)
     expand()
-    for (const box of Object.values(panelSwitches())) expect(box.disabled).toBe(true)
+    expect(panelSwitch().disabled).toBe(true)
   })
 })

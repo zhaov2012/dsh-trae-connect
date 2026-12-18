@@ -189,11 +189,10 @@ describe('thinkingEffortsOf — the saved map the adapter reads', () => {
     expect(thinkingEffortsOf({ regions: { cn: {} } } as never, 'cn')).toEqual({})
   })
 
-  it('keeps panels apart', async () => {
+  it('reads the one panel this build serves', async () => {
     const { thinkingEffortsOf } = await import('../src/index.ts')
-    const config = { regions: { cn: { thinkingEfforts: { a: 'high' } }, ai: { thinkingEfforts: { a: 'low' } } } } as never
+    const config = { regions: { cn: { thinkingEfforts: { a: 'high' } } } } as never
     expect(thinkingEffortsOf(config, 'cn')).toEqual({ a: 'high' })
-    expect(thinkingEffortsOf(config, 'ai')).toEqual({ a: 'low' })
   })
 })
 

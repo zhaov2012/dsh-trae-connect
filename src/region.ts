@@ -1,6 +1,6 @@
 /**
- * Region model shared by every layer: two storage buckets (`cn` | `ai`) keyed
- * by the credential's own claim, plus the per-region gateway constants.
+ * Region model shared by every layer: ONE storage bucket (`cn`) plus the
+ * per-region gateway constants.
  *
  * Evidence: docs/INTL_SG_EVIDENCE.md (2026-09-15). The desktop installs of
  * both regions expose the same wire shapes; only the gateways, rosters, and
@@ -9,34 +9,37 @@
  * authoritative claim, the credential host suffix is the fallback, and the
  * edition label is the last resort.
  *
- * A THIRD claim exists and is recognized here without being served: the US
- * cluster (`userRegion: "US"`, hosts under `*.traeapi.us`, issue #66). It is a
- * {@link TraeServiceRegion} but not a {@link TraeRegion}; see
- * {@link assertSupportedRegion}.
+ * THIS FORK SERVES THE DOMESTIC (CN) SERVICE ONLY. The international
+ * (trae.ai / SG) bucket and the enterprise (tenant) pool are gone: they are
+ * not probed, not published as a provider, and not offered as a tab. The
+ * foreign claims are still RECOGNIZED here — a credential that claims them is
+ * refused locally with a clear verdict instead of being shipped to a gateway
+ * this build does not own (issue #66) — but they are never served.
  *
- * @module dsh-connect-trae/region
+ * @module dsh-trae-connect/region
  */
 
 import type { TraeEdition } from './paths.ts'
 
-/** Storage/routing bucket: the CN service or the international (ai) service. */
-export type TraeRegion = 'cn' | 'ai'
+/**
+ * Storage/routing bucket: the CN service.
+ *
+ * One member on purpose. Every foreign bucket was removed, so the type now
+ * says out loud what this build can serve; a foreign region that is still
+ * *recognized* is spelled {@link TraeServiceRegion} and refused by
+ * {@link assertSupportedRegion}.
+ */
+export type TraeRegion = 'cn'
 
 /**
  * The service a credential's own claims name.
  *
- * WIDER than {@link TraeRegion} on purpose. The US cluster is a real,
- * distinguishable Trae service — `userRegion: "US"` and hosts under
- * `*.traeapi.us` (issue #66, measured on an international 3.6.4 install:
- * `grow-normal.traeapi.us` answers the pay endpoint with 200 where the SG
- * gateway answers 401) — but this plugin does not serve it yet.
- *
- * Naming it as its own value is the whole fix: while the US claim was
- * unrecognised, `regionOfCredential` fell through to the edition label (`sg` →
- * `ai`) and shipped a US token to `*.trae.ai`, where every read answered 401
- * and the card reported it as a generic "refresh failed". A value the type
- * system carries forces every gateway site to say out loud what it does with a
- * region it cannot serve, instead of silently inheriting the SG routing.
+ * WIDER than {@link TraeRegion} on purpose, and never widened back. `ai` (the
+ * international/SG cluster) and `us` (the US cluster, issue #66) are real,
+ * distinguishable Trae services, and this build serves NEITHER: it refuses
+ * them locally, with an explicit verdict, instead of inheriting the CN
+ * routing. A value the type system carries forces every gateway site to say
+ * out loud what it does with a region it cannot serve.
  */
 export type TraeServiceRegion = 'cn' | 'ai' | 'us'
 
@@ -47,11 +50,30 @@ export type TraeServiceRegion = 'cn' | 'ai' | 'us'
  */
 export const TRAE_UNSUPPORTED_REGION_CODE = 'unsupported-region'
 
-/** Message for a US credential, phrased to end the re-login loop. */
-export const TRAE_UNSUPPORTED_REGION_MESSAGE =
-  'This Trae account belongs to the United States region (userRegion "US", host *.traeapi.us), '
-  + 'which dsh-connect-trae does not support yet. Requests are NOT sent to the Singapore gateway; '
-  + 'sign in with a CN or Singapore account (or use the CN build of Trae) to use this panel.'
+/** How each foreign cluster is named in the refusal message. */
+const UNSUPPORTED_REGION_DETAIL: Readonly<Record<Exclude<TraeServiceRegion, TraeRegion>, string>> = {
+  us: 'the United States region (userRegion "US", host *.traeapi.us)',
+  ai: 'the international Singapore region (userRegion "SG", host *.trae.ai)',
+}
+
+/**
+ * Message for a credential this build cannot serve.
+ *
+ * It ends the re-login loop on purpose: the old wording ("does not support
+ * yet… sign in with a CN or Singapore account") read like a temporary gap and
+ * invited another sign-in, while the account could never work here.
+ */
+export function unsupportedRegionMessage(region: Exclude<TraeServiceRegion, TraeRegion>): string {
+  return `This Trae account belongs to ${UNSUPPORTED_REGION_DETAIL[region]}, `
+    + 'which dsh-trae-connect does not serve: this build speaks to the domestic (CN) service only. '
+    + 'Requests are NOT sent to any foreign gateway; sign in with a CN account to use this panel.'
+}
+
+/**
+ * The generic form of {@link unsupportedRegionMessage}, for callers that only
+ * know that SOME foreign region was refused.
+ */
+export const TRAE_UNSUPPORTED_REGION_MESSAGE = unsupportedRegionMessage('us')
 
 /**
  * A credential that resolved to a region this build does not serve.
@@ -65,7 +87,7 @@ export class TraeUnsupportedRegionError extends Error {
   override name = 'TraeUnsupportedRegionError'
   readonly code = TRAE_UNSUPPORTED_REGION_CODE
   constructor(readonly region: Exclude<TraeServiceRegion, TraeRegion>) {
-    super(TRAE_UNSUPPORTED_REGION_MESSAGE)
+    super(unsupportedRegionMessage(region))
   }
 }
 
@@ -73,28 +95,31 @@ export class TraeUnsupportedRegionError extends Error {
  * One section of the plugin card: a provider the user can switch, bind an
  * account to, and pick models for, INDEPENDENTLY.
  *
- * A panel is not a region. `cn` and `ai` happen to be one-to-one with regions,
- * but the CN enterprise pool shares the `cn` credential while billing a
- * different account and serving a different roster — it needs its own switch,
- * its own account binding and its own model selection, which is exactly what a
- * panel is. Keeping panels a separate concept from regions is what lets
- * `enterprise` be handled by the same settings plumbing with no new storage
- * shape: each panel is just one more slot in the `regions` map.
+ * A panel is not a region. This fork has exactly ONE panel, because the CN
+ * enterprise pool (which shared the `cn` credential while billing a different
+ * account and serving a different roster) and the international pool were
+ * both removed. Keeping panels a separate concept from regions is what lets
+ * the storage plumbing keep one slot per panel without inventing a second
+ * notion of "account pool".
  */
-export type TraePanel = 'cn' | 'ai' | 'enterprise'
+export type TraePanel = 'cn'
 
 /** Every panel, in card tab order. */
-export const TRAE_PANELS: readonly TraePanel[] = ['cn', 'enterprise', 'ai']
+export const TRAE_PANELS: readonly TraePanel[] = ['cn']
 
 /** The region whose credential/account pool a panel draws on. */
 export function regionOfPanel(panel: TraePanel): TraeRegion {
-  return panel === 'ai' ? 'ai' : 'cn'
+  return 'cn'
 }
 
-/** The provider id a panel publishes. */
+/**
+ * The provider id a panel publishes.
+ *
+ * Spelled as a literal rather than imported from `adapter.ts`: the adapter
+ * imports this module, so a back-import would be a cycle.
+ */
 export function providerOfPanel(panel: TraePanel): string {
-  if (panel === 'enterprise') return 'trae-enterprise'
-  return panel === 'ai' ? 'trae-global' : 'trae'
+  return 'trae'
 }
 
 /** The panel that owns a provider id, or undefined for an unknown id. */
@@ -118,11 +143,12 @@ export interface TraeRegionGateways {
 }
 
 /**
- * Verified gateway bases per region (docs/INTL_SG_EVIDENCE.md §2).
- * The AI gateway is shared by both international installs (Trae desktop and
- * TRAE SOLO); its mchost shards (`api16/api22-normal-alisg.mchost.guru`)
- * answer the same bytes but stay internal — `coresg-normal.trae.ai` is the
- * single stable entry point.
+ * Verified gateway bases for the served region (docs/INTL_SG_EVIDENCE.md §2).
+ *
+ * The international entry point (`coresg-normal.trae.ai`) and the enterprise
+ * tenant host (`console.enterprise.trae.cn`) were removed together with the
+ * pools they served: a map that lists a gateway is a map that invites a
+ * request to it.
  */
 export const REGION_GATEWAYS: Readonly<Record<TraeRegion, TraeRegionGateways>> = {
   cn: {
@@ -130,46 +156,21 @@ export const REGION_GATEWAYS: Readonly<Record<TraeRegion, TraeRegionGateways>> =
     remote: 'https://solo.trae.cn/api/remote/v1',
     pay: 'https://api.trae.cn',
   },
-  ai: {
-    chat: 'https://coresg-normal.trae.ai',
-    remote: 'https://coresg-normal.trae.ai/api/remote/v1',
-    pay: 'https://growsg-normal.trae.ai',
-  },
+}
+
+/** Region for an edition label: every edition this build scans is CN. */
+export function regionOfEdition(edition: TraeEdition): TraeServiceRegion {
+  return 'cn'
 }
 
 /**
- * Enterprise (tenant) chat gateway for a CN credential that belongs to a
- * `tob_online` tenant.
- *
- * This is a SECOND chat gateway on the same credential, not a second region:
- * the roster, the credential and the protocol are the same as `cn`, but a
- * tenant account is billed against the enterprise pool when the request goes
- * here. Measured 2026-10-17 on a live `Trae CN` tenant account: the same model
- * served from this host does not move the personal `consumed_amount`, while
- * the same call to `trae-api-cn.mchost.guru` charges it.
- *
- * Two wire differences, both load-bearing:
- *  - the request must carry a per-call `session_id` (the consumer gateway
- *    rejects it with `4001`), and
- *  - a refused call answers **HTTP 200** whose FIRST SSE frame is
- *    `event:error` with `code: 4001` — not an HTTP error status, so the
- *    refusal is only visible if the response body is inspected.
- */
-export const TRAE_ENTERPRISE_HOST = 'https://console.enterprise.trae.cn'
-
-/** Region for an edition label: the international installs belong to `ai`. */
-export function regionOfEdition(edition: TraeEdition): TraeRegion {
-  return edition === 'sg' || edition === 'solo-sg' ? 'ai' : 'cn'
-}
-
-/**
- * Region from the credential's `userRegion` claim. The desktop storage spells
+ * Region from a credential's `userRegion` claim. The desktop storage spells
  * it as an object (`{"region":"CN","_aiRegion":"CN"}`); the app logs also
  * spell the bare value lowercase (`"sg"`). Both are accepted, case-blind.
  *
- * `"US"` is recognized as its own region (issue #66). It used to fall through
- * this function unrecognised, which is what let a US credential inherit the SG
- * routing from the edition label.
+ * `"US"` is recognized as its own region (issue #66), and `"SG"` as the
+ * international one. Both are recognized so they can be REFUSED — this build
+ * serves neither, and a local verdict beats a 401 from the wrong gateway.
  */
 export function regionOfUserRegion(value: unknown): TraeServiceRegion | undefined {
   const raw = typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -187,10 +188,10 @@ export function regionOfUserRegion(value: unknown): TraeServiceRegion | undefine
  * Region from a credential host (`.trae.ai` → ai, `.trae.cn`/`.trae.com.cn` →
  * cn, `.traeapi.us` → us).
  *
- * The US suffix is checked explicitly. It is NOT a special case of
- * `.trae.ai`: `grow-normal.traeapi.us` is a different cluster with its own
- * pay/pay-status endpoints, and the plugin's SG gateways answer a US token
- * with 401 (issue #66).
+ * The foreign suffixes are checked explicitly. They are NOT special cases of
+ * `.trae.cn`: `growsg-normal.trae.ai` and `grow-normal.traeapi.us` are
+ * different clusters with their own pay endpoints, and this build answers a
+ * token from either of them with a local refusal.
  */
 export function regionOfHost(host: string | undefined): TraeServiceRegion | undefined {
   if (host === undefined) return undefined
@@ -215,7 +216,7 @@ export function regionOfHost(host: string | undefined): TraeServiceRegion | unde
  *
  * The edition fallback is only ever reached by a credential that carries
  * NEITHER a claim NOR a resolvable host (a CLI token). That matters: it is the
- * reason a US credential no longer becomes `ai` — its own claim resolves first.
+ * reason a foreign credential never silently becomes `cn`.
  */
 export function regionOfCredential(credential: {
   edition: TraeEdition
@@ -227,9 +228,9 @@ export function regionOfCredential(credential: {
     ?? regionOfEdition(credential.edition)
 }
 
-/** Whether this build actually serves the region (only `cn` and `ai` today). */
+/** Whether this build actually serves the region (only `cn`). */
 export function isSupportedRegion(region: TraeServiceRegion): region is TraeRegion {
-  return region !== 'us'
+  return region === 'cn'
 }
 
 /**
@@ -238,8 +239,8 @@ export function isSupportedRegion(region: TraeServiceRegion): region is TraeRegi
  *
  * Every gateway lookup goes through this instead of indexing
  * `REGION_GATEWAYS`/`TRAE_REMOTE_DIRECTORY_FUNCTIONS` directly: those maps hold
- * only the two supported clusters, and the missing index IS the bug in issue
- * #66 (`REGION_GATEWAYS[regionOfCredential(us)]` silently read the `ai` entry,
+ * only the served cluster, and a missing index IS the bug in issue #66
+ * (`REGION_GATEWAYS[regionOfCredential(us)]` silently read the `ai` entry,
  * because the resolver had already rounded the US claim down to SG).
  */
 export function assertSupportedRegion(region: TraeServiceRegion): TraeRegion {

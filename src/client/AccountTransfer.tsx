@@ -23,7 +23,7 @@
  * settings iframe and has no host save dialog; a same-origin anchor download is
  * the reliable path there.
  *
- * @module dsh-connect-trae/client/AccountTransfer
+ * @module dsh-trae-connect/client/AccountTransfer
  */
 
 import { createElement as h, useEffect, useRef, useState } from 'react'

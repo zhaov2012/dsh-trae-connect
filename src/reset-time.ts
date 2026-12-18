@@ -26,7 +26,7 @@
  * would put an exhausted account back into rotation at the exact moment its
  * credit disappears.
  *
- * @module dsh-connect-trae/reset-time
+ * @module dsh-trae-connect/reset-time
  */
 
 /**

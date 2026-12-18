@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/assets/dsh-connect-trae-usage-card.png" width="860" alt="dsh-connect-trae settings panel" />
+  <img src="docs/assets/dsh-connect-trae-usage-card.png" width="860" alt="dsh-trae-connect settings panel" />
 </p>
 
 > Account names, balances and timestamps in this document and its screenshots are **demo data** (`demo-*`); no real account information is shown.
 
-<h1 align="center">dsh-connect-trae</h1>
+<h1 align="center">dsh-trae-connect</h1>
 
 <p align="center"><b>Connect locally signed-in Trae models to DeepSeek Harness with local DSH tools, a credits overview, and daily check-in claiming.</b></p>
 
@@ -14,19 +14,21 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#model-coverage">Model coverage</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/dingminhua/dsh-connect-trae/issues">Issues</a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/issues">Issues</a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-connect-trae"><img src="https://img.shields.io/npm/v/dsh-connect-trae?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/dsh-connect-trae"><img src="https://img.shields.io/npm/d18m/dsh-connect-trae?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-trae/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/dsh-connect-trae/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/dsh-connect-trae?style=flat-square" alt="MIT license"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-trae/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/dsh-connect-trae?style=flat-square" alt="GitHub stars"></a>
-  <a href="https://dshfind.com/plugins/dingminhua/dsh-connect-trae"><img src="https://dshfind.com/api/badge/dingminhua/dsh-connect-trae" alt="dshfind plugin"></a>
+  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/v/dsh-trae-connect?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/d18m/dsh-trae-connect?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhaov2012/dsh-trae-connect/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/zhaov2012/dsh-trae-connect?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/stargazers"><img src="https://img.shields.io/github/stars/zhaov2012/dsh-trae-connect?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://dshfind.com/plugins/zhaov2012/dsh-trae-connect"><img src="https://dshfind.com/api/badge/zhaov2012/dsh-trae-connect" alt="dshfind plugin"></a>
 </p>
 
-A [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle plugin that connects locally signed-in Trae models (**CN, enterprise, and international installs**) to the DSH model picker. Trae generates structured tool calls while DSH executes its own local tools, with a usage overview (Work/general credits on CN, tenant allowance on enterprise, subscription status on international), daily check-in claiming, and a model-management panel. **The CN, enterprise, and international sides are three parallel providers (`trae` / `trae-enterprise` / `trae-global`) that can be used at the same time**; the settings page (**Settings → Trae**, its own page in the settings nav) separates them with tabs for convenient management.
+A [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle plugin that connects locally signed-in Trae models to the DSH model picker. Trae generates structured tool calls while DSH executes its own local tools, with a usage overview (Work and general credits), daily check-in claiming, and a model-management panel. **This build serves Trae's domestic (CN) side only** — one provider, id `trae`. Credentials come from three sources: the TRAE desktop app's `storage.json`, a bare JWT written by the Trae CLI, and **browser sign-in, which needs no desktop app at all** (see [Browser sign-in and the CLI](#browser-sign-in-and-the-cli)). Both the settings page (**Settings → Trae**, its own page in the settings nav) and the card work on that one provider.
+
+> **On the enterprise and international sides.** Before 4.20.0 the plugin also served `trae-enterprise` (tenant allowance) and `trae-global` (the Singapore subscription region), three providers side by side. This build **removes both entirely**: credential probing, directory fetching, the loopback shim, the panel tabs, the checkboxes and the copy no longer touch them. Existing CN credentials, model picks, context budgets and account-pool settings are kept as they were.
 
 **Runs on macOS, Windows, and Linux**: CI runs the full typecheck / test / build matrix on `ubuntu-latest` and `windows-latest`, and Windows gets purpose-built handling for directory probing, app version headers, and lock behavior — see [Windows notes](#windows-notes).
 
@@ -41,44 +43,42 @@ In the account pool, open **More settings** and choose **Claude style** or **Def
 
 ## Features
 
-- **Three parallel providers** — the CN side registers as the `trae` provider (e.g. `DeepSeek-V4-Flash`, `DeepSeek-V4-Pro`), the enterprise side as `trae-enterprise`, and the international side as `trae-global` (the Gemini/GPT/MiniMax roster); **all three rosters appear in the DSH model picker simultaneously**: different sessions can each pick a side without interfering.
-- **Enterprise is a separate billing channel, not an alias for CN** — the same CN credential, when it belongs to a `tob_online` tenant, is served by **two** gateways: the consumer pool (billed against personal credits) and the tenant pool (billed against the enterprise allowance). Same model, two payers, so **you** choose who pays; the plugin never guesses. `trae` never touches the enterprise gateway, and `trae-enterprise` **never falls back** — a refusal is reported as a refusal instead of quietly re-running on personal credits. Enterprise is **off by default**: a personal-only account cannot use the tenant pool, so shipping it enabled would mean handing everyone a provider that fails on first use.
-- **Any panel can be switched off on its own** — each tab carries its own checkbox (CN and international checked by default, enterprise not): unchecking **withdraws that provider from the DSH model picker entirely** (not merely hiding the tab) and stops all of its requests; checking it again restores it with the account, directory, picks, and context budgets intact. If you never use the international side, just uncheck it.
-- **Enterprise models configured by the tenant now show up** — a tenant can configure models of its own in the Trae enterprise console. Those rows (`config_source: 2`) are absent from the enterprise-side Remote directory, so the plugin used to hide them entirely; they now appear on the enterprise panel and in the DSH picker. **They are not callable yet**: those models are client-direct (`use_remote_service: false`, carrying their own `base_url`) and the plugin has no transport for that channel, so selecting one fails honestly (`4001` → this SOLO function does not serve it) instead of failing silently or pretending to answer. They bill the tenant pool, which is why they appear **only on the enterprise panel**; CN and international are untouched — those two read consumer-gateway rosters to begin with.
-- **Tabbed settings card** — the card's top carries a "Domestic / Enterprise / Global" tab bar; each tab holds its own account picker, usage overview, and model management. Account, directory, selection, and unsaved drafts are fully isolated per tab — switching accounts or refreshing models on one tab never touches the other side's runtime catalog or sessions. CN and enterprise share one CN credential pool but keep **separate account bindings and model picks**: the two rosters differ (`DeepSeek-V4.1-Flash` is listed only on the enterprise pool), so picks never overwrite each other.
+- **One provider, the domestic side** — registered as DSH's `trae` provider (the SOLO roster: `DeepSeek-V4-Flash`, `DeepSeek-V4-Pro`, `GLM-5.3`, `Kimi-K3`, …). Both the settings page (**Settings → Trae**) and the composer readout serve that one provider.
+- **It can be switched off wholesale** — one checkbox beside the tab, ticked by default: unchecking it **withdraws the `trae` provider from the DSH model picker entirely** (not merely hiding the tab) and stops every request it would make; ticking it again restores it with the account, directory, picks and context budgets intact.
+- **Settings page and card are the same shape** — the settings page carries the tab for this provider, then an account picker, a usage overview and model management of its own; the card is a compact version of the same content. Both read one copy of the settings, so changing either is the same change.
 - **The card then splits into "Account / Models / Diagnostics"** (learned from the sibling `dsh-connect-workbuddy`). The region row above is the **scope** — which provider this whole card is about — while these are sections of that one card: Account covers who serves, what is left, the check-in and the pool; Models covers which models to tick, image input, the context budget and Save; Diagnostics read-only lists the panel, the provider id, the serving account, both token deadlines, the catalog/enabled model counts, whether the pool and the check-in are offered, and the **verbatim** text of this panel's last reported failure. **As of 4.4.7 the diagnostics section carries one more line, "quarantined copies"**: a credential copy that could not be read — and was therefore renamed aside instead of being erased — is named there, together with how many accounts it still holds. "Where did the account I remember go?" is now answered by the card instead of by browsing `~/.dsh` for a file name; the signed-out screen shows the same notice, because that is the screen a user lands on after an account disappears. The split exists because the two halves **commit differently**: an account change lands on the click, a catalog change is a draft until Save — so a single long column put the save button three screens away from what it saves. Switching sections never refetches, never drops a half-filled model draft, and never rebuilds the pool's log. A signed-out card renders no section strip, so its one screen of instructions cannot be hidden behind a tab the user cannot see. **The Models section lays every model out at once, with no inner scrollbar** — it is not a little window scrolling inside a page that already scrolls; the card's own page is the only scroll.
 - **The account pool can be pinned to manual selection** — **Choose accounts automatically** is on by default. Turn it off and save to bill only the bound account, with no failover. Open the composer credits panel and click an account row to switch; that updates the current panel's binding for the next request. Pool membership, tests and check-in remain independent.
 - **Multiplier in the model name** — model names show the credit multiplier in Trae's own menu format (e.g. `GLM-5.2 · x0.79`), updated with each directory refresh.
-- **Promotion badge** — Trae publishes its discount rules in the model directory (`activity_discount`: pay ratio, list price, off-peak windows with their time zone). The plugin judges them against **the clock at render time** and paints one capsule beside the model name (`5 折` / `off-peak 5 折` / `limited 5 折`), with the old price, the new price and the window on hover. Judging at render time is what keeps a night-time discount from still hanging there the next morning; when upstream says nothing is discounted right now no badge is painted, the multiplier is never used to guess a promotion, and no campaign without an end time is labelled "limited". It is information only: no request and no billing changes, and the international region (subscription) has no such data and therefore shows no badge. See [docs/PROMO_BADGE.md](docs/PROMO_BADGE.md). **The same capsule is drawn in DSH's own model picker** (the host's `conversation.input.model.label` slot), where the choice is actually made — a badge you only read in the settings card arrives after you have already picked. In the picker **the multiplier appears exactly once**: the catalog rate embedded in the name is pulled back out and, while a discount runs, replaced by the **discounted** price (same clock, same data as the card), and opening the picker triggers no extra upstream read. **And the plugin also publishes its own selector badge now**: through `LlmModelInfo.badge` it hands over **the promotion running right now** (`5 折` / `off-peak 5 折` / `limited 5 折`), from the same data and the same judgement the card uses. The clock is read where the host rebuilds the catalog (`listModels()`), so a closed window stops appearing, and one instant covers the whole directory. The picker's label slot is `single`, so the plugin that wins it draws every provider's rows; a connector that publishes no badge has bare rows the moment another plugin holds that cell.
+- **Promotion badge** — Trae publishes its discount rules in the model directory (`activity_discount`: pay ratio, list price, off-peak windows with their time zone). The plugin judges them against **the clock at render time** and paints one capsule beside the model name (`5 折` / `off-peak 5 折` / `limited 5 折`), with the old price, the new price and the window on hover. Judging at render time is what keeps a night-time discount from still hanging there the next morning; when upstream says nothing is discounted right now no badge is painted, the multiplier is never used to guess a promotion, and no campaign without an end time is labelled "limited". It is information only: no request and no billing changes. See [docs/PROMO_BADGE.md](docs/PROMO_BADGE.md). **The same capsule is drawn in DSH's own model picker** (the host's `conversation.input.model.label` slot), where the choice is actually made — a badge you only read in the settings card arrives after you have already picked. In the picker **the multiplier appears exactly once**: the catalog rate embedded in the name is pulled back out and, while a discount runs, replaced by the **discounted** price (same clock, same data as the card), and opening the picker triggers no extra upstream read. **And the plugin also publishes its own selector badge now**: through `LlmModelInfo.badge` it hands over **the promotion running right now** (`5 折` / `off-peak 5 折` / `limited 5 折`), from the same data and the same judgement the card uses. The clock is read where the host rebuilds the catalog (`listModels()`), so a closed window stops appearing, and one instant covers the whole directory. The picker's label slot is `single`, so the plugin that wins it draws every provider's rows; a connector that publishes no badge has bare rows the moment another plugin holds that cell.
 - **DSH local tool loop** — gets pending structured `tool_calls` from Trae `llm_utils_chat`, lets DSH execute its own local tools, then returns tool results to the model.
-- **Text-to-image (`trae_draw_image`)** — brings the signed-in account's Trae text-to-image service into the conversation: the model draws one image and the plugin **fetches the bytes too**, writes them under the session cwd and shows the picture inline. **Off by default, enabled per panel** — generation really spends credits (measured: ~8.8 for one `1920x1920` on CN personal), so unlike the image-input declaration it only happens when you say so. Protocol, size bounds, the two-step fetch and why the old "fetch" GET is really a second generation are in "Text-to-image" below.
-- **Dual-region detection (CN / international)** — detects local sign-ins across Trae CN, TRAE SOLO CN, Trae, and TRAE SOLO installs. The region is derived from the credential's own `userRegion` claim (host suffix and edition label as fallbacks), with no manual switch. **The US cluster (`userRegion: "US"` / `*.traeapi.us`) is recognized but not served yet**: a US credential is never routed to the Singapore gateways; the account panel names the account and says the region is unsupported, and that signing in again changes nothing (issue #66).
-- **Region-isolated directories and selections** — CN and international each keep their own model directory, enabled picks, image opt-ins, and context budgets, and each provider reads only its own slot.
+- **Text-to-image (`trae_draw_image`)** — brings the signed-in account's Trae text-to-image service into the conversation: the model draws one image and the plugin **fetches the bytes too**, writes them under the session cwd and shows the picture inline. **Off by default** — generation really spends credits (measured: ~8.8 for one `1920x1920` on CN personal), so unlike the image-input declaration it only happens when you say so. Protocol, size bounds, the two-step fetch and why the old "fetch" GET is really a second generation are in "Text-to-image" below.
+- **Account discovery** — detects local sign-ins from Trae CN and TRAE SOLO CN. The region is derived from the credential's own `userRegion` claim (host suffix and edition label as fallbacks), with no manual switch. **The US cluster (`userRegion: "US"` / `*.traeapi.us`) is recognized but not served**: a US credential is never routed to the CN gateway; the account panel names the account and says the region is unsupported, and that signing in again changes nothing (issue #66).
+- **One directory and one set of selections** — one model directory, one set of enabled picks, one image opt-in and one context budget. The roster is read from the domestic consumer gateway.
 - **Vision follows Trae's own declaration** — when Trae marks a model `multimodal`, the plugin advertises it as such with no manual tick per model (issue #16). The rule is "**models you tick ∪ models Trae marks multimodal**": models Trae marks `false`, or does not mark at all, stay text-only and can still be turned on by hand. A row enabled automatically is shown ticked and read-only, with the reason. See "Image input" below.
-- **Account switching** — refreshes the token list and lets users select an account without storing tokens in DSH settings. **Your choice is remembered and stays in effect**: the plugin will never switch accounts on its own just because the bound one ran out of credit or another usable one was found (switching bills a different person). So when the bound account is exhausted the card **says so explicitly** and lists the other accounts on this machine that still have credit, with their balances, for you to switch to in one click — instead of showing an empty panel or quietly rebinding you. "Refresh accounts & tokens" now always reports what happened (how many accounts were found, who is still bound) instead of appearing to do nothing. The dropdown names the product (`Trae` / `TRAE SOLO` / international) so a credential left behind by an uninstalled app is recognisable.
-- **Read-only usage and model management** — Work/general credits on CN accounts, subscription/trial status on international ones; enable Trae models freely. Read-only queries consume nothing.
+- **Account switching** — refreshes the token list and lets users select an account without storing tokens in DSH settings. **Your choice is remembered and stays in effect**: the plugin will never switch accounts on its own just because the bound one ran out of credit or another usable one was found (switching bills a different person). So when the bound account is exhausted the card **says so explicitly** and lists the other accounts on this machine that still have credit, with their balances, for you to switch to in one click — instead of showing an empty panel or quietly rebinding you. "Refresh accounts & tokens" now always reports what happened (how many accounts were found, who is still bound) instead of appearing to do nothing. The dropdown names the product (`Trae` / `TRAE SOLO`) so a credential left behind by an uninstalled app is recognisable.
+- **Read-only usage and model management** — Work and general credits; enable Trae models freely. Read-only queries consume nothing.
 - **Per-model thinking level, and the default is no longer just `Default`** — Trae's directory has always published each model's own default level, and the plugin has always parsed it into the catalog, but **it was never reported to DSH**. The model picker could therefore only say `Default`: you could not see which level a model would run at, and you could not pin a different one. The adapter now reports that level, the host materialises it into every request that names none, and each model that declares levels gets a dropdown whose first entry names **the level it will actually run at** (e.g. "Default (high)"). Precedence is **your choice > upstream default > that model's own middle tier**; choosing "Default" DELETES the key rather than storing a level that happens to equal today's default — the latter looks identical while quietly pinning the choice, so the model would stop following upstream. A saved level the directory has since withdrawn is ignored rather than sent, because sending it is rejected with `UNSUPPORTED_REASONING_EFFORT`. Choosing nothing behaves exactly as before.
-- **Credit-near-expiry notices** — the remaining balance only says "how much is left", not "**which pack lapses first**". The notice escalates by urgency (7 days → 24 hours → already lapsed) and names the amount, the pack count and the soonest expiry, so a user watching only the total never silently loses the pack that expires first. Shown in both the usage card and the composer credits panel on the CN side (the international side is subscription-based and has no per-pack expiry).
+- **Credit-near-expiry notices** — the remaining balance only says "how much is left", not "**which pack lapses first**". The notice escalates by urgency (7 days → 24 hours → already lapsed) and names the amount, the pack count and the soonest expiry, so a user watching only the total never silently loses the pack that expires first. Shown in both the usage card and the composer credits panel.
 - **One-click test of the enabled models** — sends each **enabled** model one minimal message (a single `ping`, no tools) and reports whether it actually answers: **works** / **needs a higher plan** (Trae `1005`; your plan does not cover it) / **not served** (`4001`; no SOLO function serves it) / **throttled** (`4011`; Trae rate-limited that route) / **sign-in rejected** / **not determined**. The last one is a first-class outcome: a timeout, a dropped connection, a proxy or a 5xx is **never** reported as unusable — only an explicit upstream refusal is a negative verdict. This is the plugin's **only** operation that spends quota (check-in changes account state but spends nothing), it runs only when you click, and its results live in the current session rather than in your settings.
   > `4011` is a **rate limit**, not "this model is unavailable" (measured for issue #33): an exhausted balance reports a different code, `4008`, so "I still have plenty of credits" and "I got a 4011" are both true at once. A throttled model answers again after a short wait — do not delete it. `4017` (Trae's risk control temporarily restricting the account) also reports **throttled** and cools down the same way, while `4008` means the **quota is exhausted** — with the account pool enabled the request moves to the next account, and with the pool off the refusal is reported as it is.
-- **One-click test of all models** — the same probe applied to **every visible model** of the current region, not just the enabled ones. Use it when you want to know whether the models you have switched off could still answer — after a plan change, or after Trae reshuffles its lineup.
-- **Daily check-in claiming (per account)** — on the CN card **every account row carries its own check-in button**, with the day's reward written on it (`Check in +150`). A row reads **Claimed** and disables itself once *that account* has been paid, and reads **Device used** and disables itself when *this machine* has already spent today's slot through some other account — the two are reported honestly, and the second is never dressed up as "claimed". This is the plugin's **only** operation that changes account state, and it runs only when you click; one click targets that one row's account and sends exactly one request. There is deliberately **no "claim for every account"**: Trae allows **one check-in per device per day** (switching accounts does not reset the slot), so a sweep could only manufacture a row of false failures. The international side has no check-in activity, so no button is shown there.
-- **Composer readout** — the composer tool row (between "Expert" and the model selector) shows a clickable readout, refreshing every 5 minutes by default (the interval is configurable — see the next bullet). **Both regions show it, but they do not show the same quantity, and that is the data's doing**: the CN side is credit-based, so it reads "Trae CN · <general credits>"; the international side is subscription-based and its usage document carries no credit field at all, so it reads "Trae Global · <plan>" (e.g. `Pro` / `Free`). The whole readout is clickable and opens a panel showing a TABLE: one row per account in the region — general credits on CN, plan on international — where clicking a row SWITCHES accounts (through the same merged `accounts` write the card uses, so the other region's selection survives). **The dotted row is the number the toolbar shows** — one balance must not appear twice on one screen for the same account (as of 4.18.7 that row no longer reads a second figure of its own; it uses the toolbar's number, and opening the panel re-reads the usage document, so both come from the same moment). **While an account pool is running the rows are not switchable**: the pool picks the billing account, so the binding a row click writes does not decide who bills — the button is not drawn, and the panel says so instead. The panel's top right carries **two controls, Refresh and Settings** (as of 4.9.0 the Settings button targets the settings panel; an interim revision removed it on the belief that this was impossible, which was wrong — the host publishes no id-targeted *service*, but the settings shell pins its store seat to the registration so `slots.entries('sidebar.settings')[0].store.create().actions.openSection(id)` is a real route, and the host's own tests drive the dialog exactly that way). While Refresh runs its icon turns: the batch is serial, so the slowest account decides when it stops. **Refresh** asks every account checked into this panel's account pool to answer once (through the pool's `action=test` route — the same batch the pool section's own button runs) and reports the outcome in the panel's foot: `Pool tested · 2 of 2 answered`. **Two things about that press the label cannot say, so both live in the tooltip and in the foot line**: it tests the **pool's checked-in members**, not every account in the table you are looking at, and it is the **only press in this plugin that spends credits** (one minimal ping per member) — a bare "Refresh" reads as free, so the tooltip is worth reading. To change anything, open **Settings → Trae** — the plugin's only configuration surface. The balance needs no refresh button of its own — it re-reads when the panel opens, on every account switch, and on every refresh interval, which is why that button was replaced rather than joined by another (opening the panel re-reads BOTH the usage document and the per-account balances, so the toolbar's figure is current at that moment too). It appears **only while the session's selected model belongs to this plugin**, and renders nothing for any other provider — which is what keeps two connector plugins from competing for one shared row (the sidebar foot is a shared root row; the composer row is per-session and provider-scoped).
+- **One-click test of all models** — the same probe applied to **every visible model** of this provider, not just the enabled ones. Use it when you want to know whether the models you have switched off could still answer — after a plan change, or after Trae reshuffles its lineup.
+- **Daily check-in claiming (per account)** — on the CN card **every account row carries its own check-in button**, with the day's reward written on it (`Check in +150`). A row reads **Claimed** and disables itself once *that account* has been paid, and reads **Device used** and disables itself when *this machine* has already spent today's slot through some other account — the two are reported honestly, and the second is never dressed up as "claimed". This is the plugin's **only** operation that changes account state, and it runs only when you click; one click targets that one row's account and sends exactly one request. There is deliberately **no "claim for every account"**: Trae allows **one check-in per device per day** (switching accounts does not reset the slot), so a sweep could only manufacture a row of false failures.
+- **Composer readout** — the composer tool row (between "Expert" and the model selector) shows a clickable readout, refreshing every 5 minutes by default (the interval is configurable — see the next bullet). **It reads "Trae CN · <general credits>"**, because the CN side is credit-based. The whole readout is clickable and opens a panel showing a TABLE: one row per account carrying its general credit balance, where clicking a row SWITCHES accounts (through the same merged `accounts` write the card uses). **The dotted row is the number the toolbar shows** — one balance must not appear twice on one screen for the same account (as of 4.18.7 that row no longer reads a second figure of its own; it uses the toolbar's number, and opening the panel re-reads the usage document, so both come from the same moment). **While an account pool is running the rows are not switchable**: the pool picks the billing account, so the binding a row click writes does not decide who bills — the button is not drawn, and the panel says so instead. The panel's top right carries **two controls, Refresh and Settings** (as of 4.9.0 the Settings button targets the settings panel; an interim revision removed it on the belief that this was impossible, which was wrong — the host publishes no id-targeted *service*, but the settings shell pins its store seat to the registration so `slots.entries('sidebar.settings')[0].store.create().actions.openSection(id)` is a real route, and the host's own tests drive the dialog exactly that way). While Refresh runs its icon turns: the batch is serial, so the slowest account decides when it stops. **Refresh** asks every account checked into this panel's account pool to answer once (through the pool's `action=test` route — the same batch the pool section's own button runs) and reports the outcome in the panel's foot: `Pool tested · 2 of 2 answered`. **Two things about that press the label cannot say, so both live in the tooltip and in the foot line**: it tests the **pool's checked-in members**, not every account in the table you are looking at, and it is the **only press in this plugin that spends credits** (one minimal ping per member) — a bare "Refresh" reads as free, so the tooltip is worth reading. To change anything, open **Settings → Trae** — the plugin's only configuration surface. The balance needs no refresh button of its own — it re-reads when the panel opens, on every account switch, and on every refresh interval, which is why that button was replaced rather than joined by another (opening the panel re-reads BOTH the usage document and the per-account balances, so the toolbar's figure is current at that moment too). It appears **only while the session's selected model belongs to this plugin**, and renders nothing for any other provider — which is what keeps two connector plugins from competing for one shared row (the sidebar foot is a shared root row; the composer row is per-session and provider-scoped).
 
   <img src="docs/assets/dsh-connect-trae-composer-credits.png" width="560" alt="Trae credits panel: a table of accounts with their general balance, and the composer readout below" />
 
-  **Where that readout sits is a choice** (learned from the sibling `dsh-connect-workbuddy` issue #62). The default is the **composer toolbar** (the position described above); if another plugin occupies it and the readout does not appear, move it **below the input box** — the row carrying the round / step / token statistics, where the readout is APPENDED after the shipped figures rather than replacing them. The seat is set **per panel** (all three are stored separately), in the card's settings block next to the "show credits in the composer row" checkbox. Why a second seat exists at all: the composer toolbar is a **shared list slot** that the shell's own controls and every other plugin register into, and a shared slot **cannot promise that every occupant is visible** — the report behind that issue is a readout that vanished entirely once a third-party plugin was installed (this plugin has been squeezed out of a shared row once before too, down to a clipped "Tr" at the sidebar foot).
-- **The automatic-refresh interval is configurable** — "refresh every" under **Settings → Trae → Capabilities** decides how often the card and the composer readout re-read usage by themselves: **1 / 5 / 10 / 30 / 60 minutes**, **5 by default**. **One value for the whole plugin**, not one per panel: both surfaces hit the same two read-only routes, so a per-panel copy would make one screen refresh at two cadences. A change takes effect **immediately** — the old timer is cleared and its in-flight read aborted before a new one starts at the new period, so a change cannot leave two loops running. **A shorter interval means more requests**: each refresh is two read-only upstream requests and nothing here spends credits. Before this setting the card was hardcoded to 60 seconds while the composer readout was hardcoded to five minutes — two cadences for the same data, decided by which surface you happened to be looking at. Both now read this one field.
+  **Where that readout sits is a choice** (learned from the sibling `dsh-connect-workbuddy` issue #62). The default is the **composer toolbar** (the position described above); if another plugin occupies it and the readout does not appear, move it **below the input box** — the row carrying the round / step / token statistics, where the readout is APPENDED after the shipped figures rather than replacing them. The seat is stored **per panel** (this release ships a single CN panel, but the field still lives in the `regions` map), set in the card's settings block next to the "show credits in the composer row" checkbox. Why a second seat exists at all: the composer toolbar is a **shared list slot** that the shell's own controls and every other plugin register into, and a shared slot **cannot promise that every occupant is visible** — the report behind that issue is a readout that vanished entirely once a third-party plugin was installed (this plugin has been squeezed out of a shared row once before too, down to a clipped "Tr" at the sidebar foot).
+- **The automatic-refresh interval is configurable** — "refresh every" under **Settings → Trae → Capabilities** decides how often the card and the composer readout re-read usage by themselves: **1 / 5 / 10 / 30 / 60 minutes**, **5 by default**. **One value for the whole plugin**: both surfaces hit the same two read-only routes, so a second copy would make one screen refresh at two cadences. A change takes effect **immediately** — the old timer is cleared and its in-flight read aborted before a new one starts at the new period, so a change cannot leave two loops running. **A shorter interval means more requests**: each refresh is two read-only upstream requests and nothing here spends credits. Before this setting the card was hardcoded to 60 seconds while the composer readout was hardcoded to five minutes — two cadences for the same data, decided by which surface you happened to be looking at. Both now read this one field.
 
-- **Optional: put Trae in the sidebar** (learned from the sibling `dsh-connect-workbuddy` PR #188, and **off by default** here too). Ticking "Show Trae in the sidebar" in the card's settings block adds a Trae row to the DSH sidebar; it opens the **full-page version of this same card** — same region tabs, same account / models / diagnostics sections, minus the card frame, with a title, a description and "Back to conversation" at the top. **Why it is off by default**: the sidebar's global rows are the host's own pages, and this row claims a seat **every installed bundle shares** while the settings page already reaches the same content — a nav row nobody asked for re-arranges a surface this plugin does not own. **It takes effect on the click** with no Save: writing `sidebarPanel` registers or disposes the row in the same second (it is not a component rendering null — that would leave a blank but still clickable button), and switching it off while the page is open sends the centre column back to the conversation by itself. The page's back control goes through the host's `layout.selectPanel(null)`; on a host without that service the control is **omitted rather than drawn dead**.
+- **Optional: put Trae in the sidebar** (learned from the sibling `dsh-connect-workbuddy` PR #188, and **off by default** here too). Ticking "Show Trae in the sidebar" in the card's settings block adds a Trae row to the DSH sidebar; it opens the **full-page version of this same card** — same account / models / diagnostics sections, minus the card frame, with a title, a description and "Back to conversation" at the top. **Why it is off by default**: the sidebar's global rows are the host's own pages, and this row claims a seat **every installed bundle shares** while the settings page already reaches the same content — a nav row nobody asked for re-arranges a surface this plugin does not own. **It takes effect on the click** with no Save: writing `sidebarPanel` registers or disposes the row in the same second (it is not a component rendering null — that would leave a blank but still clickable button), and switching it off while the page is open sends the centre column back to the conversation by itself. The page's back control goes through the host's `layout.selectPanel(null)`; on a host without that service the control is **omitted rather than drawn dead**.
   <img src="docs/assets/dsh-connect-trae-sidebar-page.png" width="720" alt="The sidebar page: back control, title and description at the top, then the same card body below" />
 
 
-- **Secure loopback shim** — one random port + in-process random secret per region; the real Trae token is never handed to pi-ai.
+- **Secure loopback shim** — one random port + in-process random secret; the real Trae token is never handed to pi-ai.
 
 ### Daily automatic check-in
 
-The domestic personal account pool offers automatic check-in, disabled by default. Enable and save to check in selected members while DSH runs. Progress survives restarts and failed attempts retry with backoff. This setting is independent of automatic billing selection. Trae limits daily rewards per device, so not every member can receive a reward. Global and enterprise panels do not offer automatic check-in.
+The domestic personal account pool offers automatic check-in, disabled by default. Enable and save to check in selected members while DSH runs. Progress survives restarts and failed attempts retry with backoff. This setting is independent of automatic billing selection. Trae limits daily rewards per device, so not every member can receive a reward.
 
 The first attempt of a new day lands at a random point within 20 minutes of startup, and every retry adds 0–20% jitter on top of its backoff — midnight is when every client fires at once, and staggering there matters more than being a few seconds early.
 
@@ -95,24 +95,22 @@ A device id that `9074` has turned away stays refused for the rest of the day (m
 ## How it works
 
 ```text
-DSH PiAiAdapter (one stack per provider)
-  -> secure loopback shim (one random port + in-process random secret per region)
+DSH PiAiAdapter (provider `trae`)
+  -> secure loopback shim (random port + in-process random secret)
   -> TraeSoloBridge
-  -> CN: https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat
-  -> Enterprise: https://console.enterprise.trae.cn/api/agent/v3/llm_utils_chat
-  -> Global: https://coresg-normal.trae.ai/api/agent/v3/llm_utils_chat
+  -> https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat
   -> Trae SSE / pending function_call
   -> OpenAI SSE tool_calls
   -> DSH executes local tools and returns their results
 ```
 
-Each panel owns a complete runtime stack — credential store, model catalog, wire map, upstream clients, loopback shim, adapter — with visibility filtered by the credential's own region claim, so **accounts from several regions can be signed in and used by different sessions at the same time**.
+That one provider owns a complete runtime stack — credential store, model catalog, wire map, upstream clients, loopback shim, adapter — with visibility filtered by the credential's own region claim, so **several accounts of the domestic region can be signed in and used at the same time**.
 
-**A panel is not a region.** `cn` and `ai` happen to line up with the two regions, but the enterprise pool shares the `cn` credentials while billing a different account and serving a different roster — it needs its own switch, its own account binding, and its own model picks. That is exactly what a "panel" is. Keeping panel and region as two concepts lets `enterprise` ride the same settings pipeline with no change to the stored shape: it is just another slot in the `regions` map.
+**A region and a panel are two different things, and this build has one panel.** The settings are still stored as a `regions` map with a single `cn` slot, so the stored shape is unchanged and a future provider can take another slot without a migration; the card and the settings page simply have nothing else to switch to.
 
-The CN region therefore publishes two providers side by side, and **the route is fixed when the provider's client is built** — there is no "guess once per call". The shim exposes one bearer route per provider and dispatches by bearer; an unknown token gets a 401 rather than falling back to the first route. The enterprise gateway requires a `session_id` on every call while the consumer gateway rejects a body carrying one, so it is added only on that route.
+**The route is fixed when the provider's client is built** — there is no "guess once per call". The shim exposes one bearer route and dispatches by bearer; an unknown token gets a 401 rather than falling back.
 
-Usage overview hits the read-only `https://api.trae.cn/trae/api/v2/pay/*` and `/trae/api/v2/ug/*` endpoints (international accounts read their own gateway's subscription status); the daily check-in claim is the one write among them, going to `POST /trae/api/v2/ug/checkin_credits/claim` with this installation's device id (`x-device-id`, the same identity the chat path sends). That device id is also what Trae keys the "one check-in per device per day" rule on, so switching accounts does not reset the day's slot. Refreshed tokens are kept per region in `$DSH_HOME/.trae-auth.cn.json` and `$DSH_HOME/.trae-auth.ai.json` (two simultaneously signed-in accounts never overwrite each other; the legacy single file `.trae-auth.json` is still read as a migration source).
+Usage overview hits the read-only `https://api.trae.cn/trae/api/v2/pay/*` and `/trae/api/v2/ug/*` endpoints; the daily check-in claim is the one write among them, going to `POST /trae/api/v2/ug/checkin_credits/claim` with this installation's device id (`x-device-id`, the same identity the chat path sends). That device id is also what Trae keys the "one check-in per device per day" rule on, so switching accounts does not reset the day's slot. Refreshed tokens are kept in `$DSH_HOME/.trae-auth.cn.json` (the legacy single file `.trae-auth.json` is still read as a migration source).
 
 > See `docs/IMPLEMENTATION_PLAN.md`, `docs/SOLO_ROUTE_DECISION.md`, `docs/USAGE_API_RESEARCH.md`.
 
@@ -151,7 +149,7 @@ Notes:
 
 The text-to-image service behind TraeWork / SOLO is now reachable from a DSH conversation: the model **draws one image** and the result is written to a local file.
 
-**Off by default, switched on per panel.** Generation **really spends credits** (measured: ~8.8 for one `1920x1920` on CN personal), so this is not the image-input kind of declaration — it is an explicit spend gate. Tick "Allow the model to generate images" (`drawImageEnabled`) in the card's model column and that panel's `trae_draw_image` gets registered with DSH; unticking removes it immediately. Each panel stores its own switch; the enterprise and international panels do not offer one — the former's tenant gateway is a separate billing surface, the latter bills under another plan, and neither has been measured, so the plugin does not pretend otherwise.
+**Off by default.** Generation **really spends credits** (measured: ~8.8 for one `1920x1920` on CN personal), so this is not the image-input kind of declaration — it is an explicit spend gate. Tick "Allow the model to generate images" (`drawImageEnabled`) in the card's model column and `trae_draw_image` gets registered with DSH; unticking removes it immediately.
 
 **The protocol (all measured, none of it guessed from the binary):**
 
@@ -170,7 +168,7 @@ The text-to-image service behind TraeWork / SOLO is now reachable from a DSH con
 
 ## Model coverage
 
-This plugin serves models from Trae's **SOLO channel** (`DeepSeek-V4-Flash-Official`, `DeepSeek-V4-Pro-Official`, `GLM-5.3`, `GLM-5.2`, `Kimi-K3`, `MiniMax-M3`, `Qwen3.8-Max`, `Doubao-Seed-*`, …), for both the domestic and international sides.
+This plugin serves models from Trae's **SOLO channel** (`DeepSeek-V4-Flash-Official`, `DeepSeek-V4-Pro-Official`, `GLM-5.3`, `GLM-5.2`, `Kimi-K3`, `MiniMax-M3`, `Qwen3.8-Max`, `Doubao-Seed-*`, …), for the domestic side.
 
 The following two models currently come from the **TraeCode (Trae IDE) channel** and have **not** been opened up to the SOLO channel:
 
@@ -208,16 +206,67 @@ Context windows are a per-model choice between Trae's default (dev) window and i
 
 For a whole-region switch, the model section has three buttons: "**Switch all to 500K**" (writes 500K for every row whose Max is at least 500K, leaves the rest alone), "**Switch all to Max**" (writes each Max-capable row's `maxContextWindow`, leaves no-Max rows and existing manual budgets alone) and "**Restore default context**" (clears the region's budget dict). All act on the draft and take effect on Save, producing exactly the same stored shape as the per-row radios (issue #42 side request — 18 Max rows in CN used to mean 18 clicks).
 
+## Browser sign-in and the CLI
+
+Both routes exist for the same problem: **a machine with no TRAE desktop app and no Trae CLI** has no credential to read, so the plugin cannot fetch a model directory and every conversation fails. Trae's credential flow is a browser OAuth (authorization code + PKCE) and the desktop app is only its Electron shell, so the plugin takes the browser half over directly.
+
+### "Sign in with browser" in the card
+
+The card's account section has a "browser sign-in" block with **Sign in with browser** and **Sign in without opening a browser**. After you click:
+
+1. the host builds the authorization URL and **opens it in the system default browser**;
+2. you approve it there;
+3. the callback carrying the code comes back to this machine, the host exchanges it for a token, writes the credential and adds the account to the pool.
+
+Two callback paths are wired because each of them fails for someone:
+
+| Path | When it works | When it fails |
+| --- | --- | --- |
+| **Loopback port** | the browser runs on the machine that runs DSH | binding three ports in a row fails (`TRAE_WEB_CALLBACK_PORT_ATTEMPTS = 3`), so it falls back to the manual path |
+| **Paste the callback** | headless box, SSH session, browser on another machine, port taken | the browser lands on a local address that cannot open — paste that address back into the card |
+
+**Sign in without opening a browser** is the second path with the first step skipped: nothing is opened, you just get the link to carry elsewhere. Its default port is `TRAE_WEB_MANUAL_CALLBACK_PORT = 54932`.
+
+**The card never sees a token.** The host route answers only with the state of the attempt and the account name; the credential stays in the host's store, exactly like every other sign-in path — the browser half only learns that someone signed in and which account it was.
+
+An attempt is valid for `TRAE_WEB_LOGIN_TIMEOUT_MS` (30 minutes). After that the card says the request expired and lets you start again; you can also cancel halfway.
+
+### Where the credential goes
+
+A new source, `web`, written to the plugin's own file `$DSH_HOME/.trae-auth.cn.json` (`{ version: 2, credentials: [...] }`, atomic write). **The desktop app's `storage.json` is not touched.** When the same userId already has a desktop record, the user's ruling — "the browser sign-in wins" — overwrites it: the pool keeps one entry, labelled with the `web` source.
+
+**It renews itself.** The browser device identity is persisted in `$DSH_HOME/.trae-web-identity.json` (`TRAE_WEB_IDENTITY_FILENAME`). Once the access token expires, refresh prefers the current (signed) contract and falls back to the older one; a credential with `source === 'web'` signs its DeviceProof with the browser device identity instead of the desktop app's. So **automatic renewal works without the desktop app**, and you do not have to run the browser flow again.
+
+**Check-in keeps the browser deviceId** (the user's ruling: leave it as it is): a browser account and a desktop account each claim their own, and the two are not merged.
+
+### The command line: `dsh-trae-connect login | status | doctor | logout`
+
+A headless box, a CI job or a remote dev machine has no card to click, so the same browser sign-in is wrapped in a CLI (`package.json`'s `bin`, its own build entry, output `lib/cli.js` with a shebang).
+
+```sh
+dsh-trae-connect login [--no-browser] [--region cn]   # print the authorization URL, wait for the callback or a paste
+dsh-trae-connect status [--region cn]                 # read the plugin's own file only
+dsh-trae-connect doctor [--region cn]                 # can the browser credential still refresh?
+dsh-trae-connect logout [--region cn]                 # delete only this copy from the plugin's own file
+```
+
+- `login`: prints the authorization URL (`--no-browser` does not open a browser) and waits for whichever comes first — the loopback callback or a pasted callback URL. `--region` **accepts `cn` only**; anything else is a usage error.
+- `status`: reads the plugin's own file only and prints the account name (redacted to its shape), the region, the source and the expiry.
+- `doctor`: checks that the browser credential and the browser device identity are both present; a missing identity exits with 1 (the server's `20403 Token device not match`).
+- `logout`: deletes only the copy in the plugin's own file; the desktop app's copy is untouched.
+
+Exit codes: `0` success, `1` the sign-in did not complete, `2` bad arguments. **The CLI never refreshes** (its refresh stub throws `the CLI does not refresh credentials`) — when the token expires, run `login` again.
+
 ## Install
 
 ```sh
-dsh plugin --profile desktop add dsh-connect-trae
+dsh plugin --profile desktop add dsh-trae-connect
 ```
 
 Or directly via npm:
 
 ```sh
-npm install dsh-connect-trae
+npm install dsh-trae-connect
 ```
 
 Restart the DSH process after install/update/uninstall.
@@ -242,11 +291,11 @@ A mismatch breaks **in both directions**, so since 3.4.2 the plugin adapts bidir
 - **Modern host + legacy library**: a guaranteed crash — the legacy token estimator has no `role === 'system'` branch, so it iterates a string and throws `Cannot read properties of undefined (reading 'length')`. This happens before the request is built, which is why it looks like "every model crashes, within milliseconds, with all-zero usage".
 - **Legacy host + modern library**: no crash, but the modern api reads only that system message and silently ignores the top-level fields — the system prompt and **every tool declaration** are lost, so the model can never emit a tool call. Quieter, and also fixed.
 
-The generation gate is the copy **this plugin resolved** (its manifest version; package layout when that is unreadable), **not the host version** — a nested older copy shadows a newer host copy and vice versa. Startup logs one line, `dsh-connect-trae: pi-ai <version> (<generation>)`; `legacy` means your install resolved to the ≤0.85 line.
+The generation gate is the copy **this plugin resolved** (its manifest version; package layout when that is unreadable), **not the host version** — a nested older copy shadows a newer host copy and vice versa. Startup logs one line, `dsh-trae-connect: pi-ai <version> (<generation>)`; `legacy` means your install resolved to the ≤0.85 line.
 
 The boundary is **0.86**: `dist/utils/transcript.js`, `normalizeContext`, the estimator's system branch, and the switch away from the top-level fields all land in 0.86.0 together. Gating on `0.87` misclassifies 0.86.x as legacy and folds a context the modern api consumes natively, destroying the prompt and the tools.
 
-The 0.2.0 line breaks **no** contract this plugin consumes — a symbol-by-symbol check confirmed every API it imports is unchanged ([full 0.2.0-rc.1 impact check](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.0_RC1_IMPACT_CHECK.md)). But since 0.1.7 DSH enforces a **bundle-level peer gate**: a bundle whose peers are unsatisfied is skipped **whole**, with one line on stderr and nothing in the UI — the plugin simply disappears.
+The 0.2.0 line breaks **no** contract this plugin consumes — a symbol-by-symbol check confirmed every API it imports is unchanged ([full 0.2.0-rc.1 impact check](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.0_RC1_IMPACT_CHECK.md)). But since 0.1.7 DSH enforces a **bundle-level peer gate**: a bundle whose peers are unsatisfied is skipped **whole**, with one line on stderr and nothing in the UI — the plugin simply disappears.
 
 ### DSH 0.3.0-rc.1 sync (since 4.19.20)
 
@@ -259,7 +308,7 @@ The old `<0.3.0-0` peer bound rejects the whole bundle on `0.3.0-rc.1`. This syn
 - **React 19 tests**: component tests wait for per-account state to land instead of relying on React 18 render timing; `JSX` is imported explicitly from `react`.
 - **Peer gate**: the upper bound is `<0.4.0-0`; `MUST_ADMIT` includes 0.3.0-alpha.1 / rc.1 and `MUST_REJECT` now fences the 0.4 line.
 
-Verification: `pnpm run check` passes 126 files / 1646 tests, privacy passes 17 checks, and the bundle manager now accepts `dsh-connect-trae`. Actual mounting still requires a DSH process restart.
+Verification: `pnpm run check` passes 126 files / 1646 tests, privacy passes 17 checks, and the bundle manager now accepts `dsh-trae-connect`. Actual mounting still requires a DSH process restart.
 
 ### DSH 0.2.1 line (pi-ai 1.1.0) sync
 
@@ -282,7 +331,7 @@ For **this plugin**:
 - Every slot this plugin registers (`plugins.bundle.config`, `plugins.row.config`, `conversation.input.left`, `conversation.composer.dock`, `conversation.input.model.label`) **still exists with an unchanged contract** on rc.3; the host's new slots (e.g. `conversation.session.header.views.actions`) do not overlap with them.
 - The peer range **needs no change**: `0.2.1-rc.3` is admitted by `>=0.1.7-rc.1 <0.3.0-0` (verified).
 
-Details: [section 10 of `docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.1_RC1_SYNC.md).
+Details: [section 10 of `docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.1_RC1_SYNC.md).
 
 ### `0.2.1-rc.5` sync (since 4.6.6)
 
@@ -296,7 +345,7 @@ For **this plugin**:
 - All five slots this plugin registers **still exist with unchanged contracts** on rc.5.
 - The peer range **needs no change**: both `0.2.1-rc.4` and `0.2.1-rc.5` are admitted by `>=0.1.7-rc.1 <0.3.0-0`.
 
-Details: [section 11 of `docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.1_RC1_SYNC.md).
+Details: [section 11 of `docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.1_RC1_SYNC.md).
 
 ### `0.2.2-rc.1` sync (since 4.8.1)
 
@@ -305,14 +354,14 @@ The host moved to `0.2.2-rc.1`. This release is **not just version bumps**: the 
 For **this plugin**:
 
 - **One contract break**: `dsh-llm-pi-ai` added two **required** fields to `ResolvedPiAiProviderProfile` — `maxRequestImages` and `imageOffloadCountQuantum`. This plugin builds that profile **by hand** from the live catalog (it bypasses the host's config resolution), so `pnpm typecheck` fails with `TS2739` after the bump. Both are now declared in `REQUEST_IMAGE_BUDGETS` with the host's own defaults, `50 / 10`.
-- **Runtime was never broken**: the host only defaults those fields on its config-resolution path; a hand-built profile that omits them takes the "image count unchecked" branch on 0.2.2. That is why 4.8.0 keeps working there (verified on the desktop host: `GET /plugins/dsh-connect-trae/usage` → 200, `signed-in`).
+- **Runtime was never broken**: the host only defaults those fields on its config-resolution path; a hand-built profile that omits them takes the "image count unchecked" branch on 0.2.2. That is why 4.8.0 keeps working there (verified on the desktop host: `GET /plugins/dsh-trae-connect/usage` → 200, `signed-in`).
 - **New capabilities adopted where they matter**: the plugin now emits `llm/models-updated(provider)` when a region's catalog changes (deduplicated by a signature, so a settings write that rebuilds identical rows does not wake every consumer). And because `conversation.input.model.label` is a `single` slot, holding it suppresses the host's built-in "name + `model.badge`" label for **every** provider — so the component now renders another provider's `model.badge` (with language fallback) instead of dropping it. Its own rows are unchanged.
 - **Deliberately not adopted**: the six new UI languages (this plugin keeps zh/en and falls back to English), `llm-pi-ai/request-headers` (no custom inference headers), `supportsMidConvoEffort` (not on the openai-completions route).
 - **The three core values are unaffected**: dual-region providers, usage/credits overview, daily check-in. Their tests are green; this change only touches the image budget, catalog announcements, and the model label.
 - The other six changed packages (`dsh-host-webserver` resource routes, `dsh-attachment` admission variants, the new languages in `dsh-client-locale` / `dsh-client-ui-settings-plugins`, the `dsh-client-ui-settings` icon slot, `dsh-client-ui-primitives` additions) are **additive**; this plugin either does not use them or already has an equivalent. The five unchanged packages (`dsh-atomic-write`, `dsh-client-ui-renderer`, `dsh-client-ui-slots`, `dsh-home-paths`, `dsh-settings`) are **byte-for-byte identical**, so every slot contract this plugin registers is unchanged.
 - The peer range **needs no change**: `0.2.2-rc.1` is admitted by `>=0.1.7-rc.1 <0.3.0-0`, and `MUST_ADMIT` in `tests/dsh-peer-range.spec.ts` now includes it.
 
-Details: [`docs/DSH_0.2.2_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC1_SYNC.md).
+Details: [`docs/DSH_0.2.2_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC1_SYNC.md).
 
 ### `0.2.2-rc.2` sync
 
@@ -329,7 +378,7 @@ For **this plugin**:
 - **This change only moves version anchors**: 13 devDependencies rc.1 → rc.2, a regenerated lockfile, `MUST_ADMIT` gaining rc.2, and the version note in `pnpm-workspace.yaml`. **No source code changed.**
 - The peer range **needs no change**: `0.2.2-rc.2` is admitted by `>=0.1.7-rc.1 <0.3.0-0`.
 
-Details: [`docs/DSH_0.2.2_RC2_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC2_SYNC.md).
+Details: [`docs/DSH_0.2.2_RC2_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC2_SYNC.md).
 
 ### `0.2.2-rc.3` sync
 
@@ -343,7 +392,7 @@ For **this plugin**:
 - **Only version anchors move**: 13 devDependencies rc.2 → rc.3, a regenerated lockfile, `MUST_ADMIT` gaining rc.3, and the version note in `pnpm-workspace.yaml`. **No source code changed.**
 - The peer range **needs no change**: `0.2.2-rc.3` is admitted by `>=0.1.7-rc.1 <0.3.0-0`.
 
-Details: [`docs/DSH_0.2.2_RC3_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC3_SYNC.md).
+Details: [`docs/DSH_0.2.2_RC3_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC3_SYNC.md).
 
 ### `0.2.2-rc.5` sync
 
@@ -354,7 +403,7 @@ The host moved to `0.2.2-rc.5` (via rc.4). rc.4 **added one member, `CONTENT_REF
 
 Other checks: **the slot catalog is 116 at rc.3 / rc.4 / rc.5 with zero changes**; the bundled `cordis` / `schemastery` / `pi-ai` dependencies did not move. **This sync alone produces artifacts byte-for-byte identical to the published 4.18.5**, and typecheck is clean — only version anchors move (13 devDependencies → rc.5, lockfile, `MUST_ADMIT` gaining rc.4/rc.5, the `pnpm-workspace.yaml` note), and **the sync itself changed no source code**. (Two fixes landed after 4.18.5 — issue #92 and issue #93 — and they did change `src/`, so **the artifacts shipped since 4.18.6 are no longer byte-for-byte identical to 4.18.5**.) The peer range **needs no change**: `0.2.2-rc.4` and `0.2.2-rc.5` are admitted by `>=0.1.7-rc.1 <0.3.0-0` (verified).
 
-Details: [`docs/DSH_0.2.2_RC5_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC5_SYNC.md).
+Details: [`docs/DSH_0.2.2_RC5_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC5_SYNC.md).
 
 
 ### Why the upper bound is not `<0.2.0`
@@ -438,7 +487,7 @@ In short: sign-in, identity, usage, model directory, and concurrent writes are a
 
 > **What remains unverified**: this host only had TRAE SOLO CN installed, so the `Trae CN` / `trae-cn` spellings are **still unconfirmed on a real host** — their absence here only means this build is not installed, not that the spelling is wrong. Windows users running Trae China Edition are still welcome to run the command above and report.
 
-> **Running Trae China Edition, or a different setup? One command reports it**: `node scripts/verify-windows.mjs` — it uses the plugin's own build output to list every path it probes on this machine, whether an account can be resolved, and the device fingerprint. Its output is **already redacted** (user name becomes `<user>`; account and device ids are reported as shape only) and can be pasted into an issue as-is. **Full steps and how to read the result are in [`docs/WINDOWS_VERIFY_GUIDE.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/WINDOWS_VERIFY_GUIDE.md)**; step-by-step manual troubleshooting is in [`docs/WINDOWS_TOKEN_PROBE.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/WINDOWS_TOKEN_PROBE.md) (**it only asks for directory and key names, never for tokens**). If the directory name still does not match, `authFile` + `edition` can point at the exact path as a workaround.
+> **Running Trae China Edition, or a different setup? One command reports it**: `node scripts/verify-windows.mjs` — it uses the plugin's own build output to list every path it probes on this machine, whether an account can be resolved, and the device fingerprint. Its output is **already redacted** (user name becomes `<user>`; account and device ids are reported as shape only) and can be pasted into an issue as-is. **Full steps and how to read the result are in [`docs/WINDOWS_VERIFY_GUIDE.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/WINDOWS_VERIFY_GUIDE.md)**; step-by-step manual troubleshooting is in [`docs/WINDOWS_TOKEN_PROBE.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/WINDOWS_TOKEN_PROBE.md) (**it only asks for directory and key names, never for tokens**). If the directory name still does not match, `authFile` + `edition` can point at the exact path as a workaround.
 
 ## Development
 
@@ -450,7 +499,7 @@ pnpm run check   # typecheck + test + build
 Local dev via a `link:` install to the desktop profile (restart DSH Desktop after editing):
 
 ```sh
-dsh plugin --profile desktop add /path/to/dsh-connect-trae
+dsh plugin --profile desktop add /path/to/dsh-trae-connect
 ```
 
 **Read [AGENTS.md](AGENTS.md) before you start.** It states the two hard rules for this
@@ -469,3 +518,5 @@ The open-source projects referenced for Trae integration (architecture/protocol 
 ## License
 
 This project is licensed under the [MIT License](LICENSE). Copyright: **Copyright (c) 2026 LaoDing**.
+
+Fork attribution, the same line the `LICENSE` file and the `copyright` field of `package.json` carry: **Copyright (c) 2026 abner (dsh-trae-connect fork)**.

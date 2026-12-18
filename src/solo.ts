@@ -5,7 +5,7 @@ import { TRAE_CHANNEL_PRIORITY, TRAE_SOLO_FUNCTION } from './model-order.ts'
 import { buildTraeCnHeaders, traeEndpoint } from './protocol.ts'
 import { normalizeTraeToolSchema } from './raw-chat.ts'
 import { parseTraeActivityDiscount, type TraeActivityDiscount } from './promo.ts'
-import { assertSupportedRegion, REGION_GATEWAYS, TRAE_ENTERPRISE_HOST, regionOfCredential, type TraeRegion } from './region.ts'
+import { assertSupportedRegion, REGION_GATEWAYS, regionOfCredential, type TraeRegion } from './region.ts'
 import { parseReasoningCapability, type TraeReasoningCapability } from './reasoning.ts'
 import { describeFetchError } from './fetch-error.ts'
 import type { TraeChatResult, TraeUpstreamErrorKind } from './upstream.ts'
@@ -125,7 +125,7 @@ export function prepareSoloBody(source: string, defaultModel = 'glm-5.2', functi
     stream: true,
     // A per-call correlation id, stamped for EVERY route (issue #111).
     //
-    // It used to live only in the enterprise branch, behind a comment claiming
+    // It used to live only on the removed tenant route, behind a comment claiming
     // "the consumer gateway rejects a body that carries one (`4001`)". Measured
     // 2026-12-04 on the live CN consumer gateway: that is not true. Six ordinary
     // models (glm-5.3, minimax-m3, DeepSeek-V4-Flash-Official, kimi-k3,
@@ -273,23 +273,12 @@ export interface TraeSoloClientOptions {
   credential(): Promise<TraeCredential>
   identity(): Promise<TraeIdentity>
   baseUrl?: string
-  /**
-   * Which chat gateway this client is pinned to. Omitted = `solo`, the consumer
-   * pool. `enterprise` targets the tenant-billed `console.enterprise` gateway
-   * and stamps the per-call `session_id` it requires (see
-   * {@link TRAE_ENTERPRISE_HOST}).
-   *
-   * Pinned per CLIENT, never chosen per call: a turn must not be able to drift
-   * from the pool the user picked, so the route is fixed when the provider is
-   * built and every request that client makes stays on it.
-   */
-  route?: TraeChatRoute
   fetchImpl?: typeof fetch
   log?: (message: string, detail?: unknown) => void
 }
 
 /** Which chat pool a client is pinned to. */
-export type TraeChatRoute = 'solo' | 'enterprise'
+export type TraeChatRoute = 'solo'
 
 /**
  * Thrown by {@link TraeSoloUpstreamClient.fetchModels} when every requested
@@ -485,22 +474,6 @@ export class TraeSoloUpstreamClient {
         message: error instanceof Error ? error.message : String(error),
       }
     }
-    if (this.options.route === 'enterprise') {
-      // Kept as a backstop only: `prepareSoloBody` now stamps `session_id` for
-      // EVERY route (issue #111), so this branch should never have anything to
-      // do. The comment that used to justify keeping it here claimed "the
-      // consumer gateway rejects a body that carries one (`4001`)" — measured
-      // 2026-12-04 on the live CN consumer gateway, that is false: six ordinary
-      // models answered OK with and without it, and the Trae IDE itself sends
-      // one on every call.
-      try {
-        const parsed = JSON.parse(prepared) as Record<string, unknown>
-        if (parsed['session_id'] === undefined) parsed['session_id'] = randomUUID()
-        prepared = JSON.stringify(parsed)
-      } catch {
-        return { ok: false, status: 400, kind: 'client', message: 'invalid JSON request' }
-      }
-    }
     let response: Response
     try {
       response = await this.fetchImpl(traeEndpoint(base, TRAE_SOLO_CHAT_PATH), {
@@ -509,27 +482,9 @@ export class TraeSoloUpstreamClient {
     } catch (error: unknown) {
       return { ok: false, status: 0, kind: 'server', message: `transport error: ${describeFetchError(error)}` }
     }
-    if (response.ok) {
-      /**
-       * The enterprise gateway reports a refusal as **HTTP 200** whose first
-       * SSE frame is `event:error`. Handing that stream back as a success would
-       * surface the refusal as an empty assistant turn, so it is converted to
-       * a real error here — the same shape the consumer gateway uses for its
-       * non-2xx failures.
-       */
-      if (this.options.route !== 'enterprise') return { ok: true, response }
-      const classified = await classifyEnterpriseResponse(response)
-      if ('response' in classified) return { ok: true, response: classified.response }
-      this.options.log?.('dsh-connect-trae: enterprise llm_utils_chat refused', {
-        status: 200,
-        model: JSON.parse(prepared)['model'],
-        configName: JSON.parse(prepared)['config_name'],
-        body: classified.refusal,
-      })
-      return { ok: false, status: 200, kind: 'client', message: classified.refusal }
-    }
+    if (response.ok) return { ok: true, response }
     const text = (await response.text()).slice(0, 1024)
-    this.options.log?.('dsh-connect-trae: llm_utils_chat rejected', {
+    this.options.log?.('dsh-trae-connect: llm_utils_chat rejected', {
       status: response.status,
       model: JSON.parse(prepared)['model'],
       configName: JSON.parse(prepared)['config_name'],
@@ -539,77 +494,8 @@ export class TraeSoloUpstreamClient {
     return { ok: false, status: response.status, kind: classify(response.status), message: text || `Trae SOLO returned HTTP ${response.status}` }
   }
 
-  /** Chat gateway for this client's pinned route. */
+  /** Chat gateway for this client: the CN consumer gateway. */
   private chatBaseOf(credential: TraeCredential): string {
-    if (this.options.route === 'enterprise') return TRAE_ENTERPRISE_HOST
     return REGION_GATEWAYS[assertSupportedRegion(regionOfCredential(credential))].chat
   }
-}
-
-/**
- * Return the refusal frame of an enterprise 200, or `undefined` when the stream
- * is a real answer.
- *
- * Reads (and re-plays) only the first SSE frame: a refusal is emitted before
- * any output token, so peeking that far is enough to classify the call, and
- * the stream is rebuilt so a caller that got `undefined` still sees every byte.
- */
-function concatStream(head: string, reader: ReadableStreamDefaultReader<Uint8Array>): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      if (head !== '') controller.enqueue(new TextEncoder().encode(head))
-      const drain = (): void => {
-        reader.read().then((result) => {
-          if (result.done) { controller.close(); return }
-          controller.enqueue(result.value)
-          drain()
-        }).catch((error: unknown) => controller.error(error))
-      }
-      drain()
-    },
-  })
-}
-
-/**
- * Classify an enterprise 200.
- *
- * Returns `{ refusal }` when the first SSE frame is `event:error`, otherwise
- * `{ response }` carrying a REBUILT response whose body re-emits every byte —
- * including the peeked frame. A refusal is emitted before any output token, so
- * peeking one frame is enough to classify the call.
- *
- * The response is rebuilt rather than patched: the original's body has been
- * partially read, so its `text()`/`json()` would keep failing with "Body has
- * already been read" even after `body` is swapped.
- */
-async function classifyEnterpriseResponse(response: Response): Promise<{ refusal: string } | { response: Response }> {
-  const body = response.body
-  if (body === null) return { response }
-  const reader = body.getReader()
-  const decoder = new TextDecoder()
-  let head = ''
-  try {
-    while (!head.includes('\n\n')) {
-      const { done, value } = await reader.read()
-      if (done) break
-      head += decoder.decode(value, { stream: true })
-      if (head.length > 8192) break
-    }
-  } catch {
-    return { response }
-  }
-  const frame = head.split('\n\n')[0] ?? ''
-  const event = /^event:(\S+)/m.exec(frame)?.[1]
-  const data = frame.split('\n').find(line => line.startsWith('data:'))?.slice(5).trim() ?? ''
-  if (event !== 'error') {
-    return {
-      response: new Response(concatStream(head, reader), {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      }),
-    }
-  }
-  try { await reader.cancel() } catch { /* already drained */ }
-  return { refusal: data === '' ? 'enterprise gateway refused the request' : data }
 }

@@ -30,7 +30,7 @@
  *     {finish_reason}）。
  *   - 计费锚点：1920x1920 一张 ≈ 8.8 积分。
  *
- * @module dsh-connect-trae/image-gen-trae
+ * @module dsh-trae-connect/image-gen-trae
  */
 
 /** 文生图（同步）：一次 POST 拿回结果。Trae 客户端的 ToolText2Image 用的就是它。 */

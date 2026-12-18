@@ -33,7 +33,21 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+/**
+ * The repository root, as a plain filesystem path.
+ *
+ * `URL.pathname` is PERCENT-ENCODED, so a checkout under a path with a space
+ * or a non-ASCII character (`C:\Users\<name>\OneDrive - …\文档\…`) yields
+ * `%20` and `%E6%96%87` — and every `readFileSync` below then fails with
+ * ENOENT. The guard did not fail; it stopped LOOKING, which is the one thing
+ * a guard must never do: the six assertions below reported a missing file
+ * instead of scanning, and the suite was green for every leak.
+ *
+ * `decodeURIComponent` reverses the encoding the URL layer applied, so the
+ * path is the real one on every platform. It cannot throw here: `URL` always
+ * encodes a literal `%` as `%25`, so the decoded string is always well-formed.
+ */
+const ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')
 const TOOLS = join(ROOT, 'tools')
 
 const sha256 = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex')

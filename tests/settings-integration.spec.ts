@@ -93,7 +93,7 @@ afterEach(async () => { await context?.fiber.dispose(); context = undefined })
 async function isolatedPlugin(ctx: Context, config: Partial<Trae.Config> = {}): Promise<() => Promise<void>> {
   const settings = ctx.get('settings') as unknown as MemorySettings
   const document = settings.document
-  document.authFile = config.authFile ?? '/nonexistent/dsh-connect-trae-test-storage.json'
+  document.authFile = config.authFile ?? '/nonexistent/dsh-trae-connect-test-storage.json'
   document.edition = config.edition ?? 'auto'
   document.accounts = config.accounts
   document.regions = config.regions
@@ -119,7 +119,7 @@ async function isolatedPlugin(ctx: Context, config: Partial<Trae.Config> = {}): 
 }
 
 describe('Trae provider registration', () => {
-  it('registers both regional providers, settings, and fallback models after shim startup', async () => {
+  it('registers the CN provider, settings, and fallback models after shim startup', async () => {
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
@@ -127,13 +127,15 @@ describe('Trae provider registration', () => {
     const restore = await isolatedPlugin(ctx)
     try {
       await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
       expect(ctx.llm.listConfigurableProviders()).toContainEqual({
         provider: 'trae', displayName: 'Trae', settingsNs: 'trae', settingsPath: [], declared: false,
       })
-      expect(ctx.llm.listConfigurableProviders()).toContainEqual({
-        provider: 'trae-global', displayName: 'Trae Global', settingsNs: 'trae', settingsPath: [], declared: false,
-      })
+      // CN-ONLY: exactly one provider is published. The foreign ids are still
+      // RECOGNISED by the region table (a credential claiming them is refused
+      // locally), but they are never registered — a route that cannot serve a
+      // request must not appear in the picker.
+      expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['trae'])
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae'])
       expect(ctx.settings.describe().some(entry => entry.ns === Trae.TRAE_SETTINGS_NS)).toBe(true)
       const models = await ctx.llm.listModels('trae')
       expect(models.map(model => model.id)).toContain('DeepSeek-V4-Flash-Official')
@@ -143,10 +145,6 @@ describe('Trae provider registration', () => {
       expect(models.find(model => model.id === 'DeepSeek-V4-Pro-Official')?.inputModalities).toEqual(['text'])
       // No `auto` row: it is not a Trae config_name, so it could never be called.
       expect(models.map(model => model.id)).not.toContain('auto')
-      // The international provider serves its own fallback roster, not the CN one.
-      const globalIds = (await ctx.llm.listModels('trae-global')).map(model => model.id)
-      expect(globalIds.length).toBeGreaterThan(0)
-      expect(globalIds).not.toContain('DeepSeek-V4-Pro-Official')
     } finally { await restore() }
   })
 
@@ -265,7 +263,7 @@ describe('Trae provider registration', () => {
   })
 })
 
-describe('per-region provider switch (issue #11)', () => {
+describe('the provider switch (issue #11, CN-only)', () => {
   /**
    * The USER-visible claim of this feature: a switched-off provider must not be
    * selectable any more. The model picker builds its provider groups from
@@ -282,68 +280,62 @@ describe('per-region provider switch (issue #11)', () => {
     return groups
   }
 
-  it('withdraws a switched-off region from the model picker and the provider directory', async () => {
+  it('withdraws the switched-off provider from the model picker and the provider directory', async () => {
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
     const restore = await isolatedPlugin(ctx)
     try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toContain('trae-global')
-      // Both providers are selectable to begin with.
-      expect(await pickerGroups(ctx)).toEqual(expect.arrayContaining(['trae', 'trae-global']))
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae'])
+      // The provider is selectable to begin with.
+      expect(await pickerGroups(ctx)).toEqual(['trae'])
 
-      // The user switches the international side off.
-      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { ai: { enabled: false } } })
+      // The user switches the provider off.
+      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: false } } })
 
       // The ROUTE is gone: this is what actually removes its models from the
-      // model picker. Hiding the card tab alone would leave them selectable.
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).not.toContain('trae-global')
+      // model picker. Hiding the card's panel alone would leave them selectable.
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).not.toContain('trae')
       // And the provider has no group in the picker catalog any more.
-      expect(await pickerGroups(ctx)).not.toContain('trae-global')
+      expect(await pickerGroups(ctx)).not.toContain('trae')
       // And the provider row is gone from the settings directory too.
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).not.toContain('trae-global')
-      // A disabled region must not take its enabled sibling with it.
-      expect(await pickerGroups(ctx)).toContain('trae')
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toContain('trae')
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).not.toContain('trae')
 
       // Switching it back on restores the route AND its picker group.
-      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { ai: { enabled: true } } })
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
-      expect(await pickerGroups(ctx)).toContain('trae-global')
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toContain('trae-global')
+      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: true } } })
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
+      expect(await pickerGroups(ctx)).toContain('trae')
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toContain('trae')
     } finally { await restore() }
   })
 
-  it('disables a region at startup without leaving the other side broken', async () => {
+  it('disables the provider at startup instead of registering it anyway', async () => {
     // The saved state must be honoured before the plugin ever serves a request:
-    // a region disabled while the harness was down must not register its route
-    // on the next start, and the enabled sibling must still be fully wired.
+    // a provider disabled while the harness was down must not register its route
+    // on the next start.
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
     // The switch is already `false` in the plugin's configuration before it ever
     // loads — exactly the state left behind by a previous session.
-    const restore = await isolatedPlugin(ctx, { regions: { ai: { enabled: false } } })
+    const restore = await isolatedPlugin(ctx, { regions: { cn: { enabled: false } } })
     try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
-      // Give the (no-op) ai registration path the same window the cn side got.
+      // Give the registration path the same window an enabled start would get,
+      // then assert it stayed silent. Polling for the ABSENCE would pass before
+      // the plugin had done anything at all.
       await new Promise(resolve => setTimeout(resolve, 50))
-      expect(ctx.llm.listProviders().map(provider => provider.id)).not.toContain('trae-global')
-      // The enterprise panel defaults OFF (a consumer-only account cannot use
-      // that pool), so the directory carries only the consumer entry here.
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae'])
-      // The enabled side still serves models.
-      expect((await ctx.llm.listModels('trae')).length).toBeGreaterThan(0)
+      expect(ctx.llm.listProviders().map(provider => provider.id)).not.toContain('trae')
+      expect(ctx.llm.listConfigurableProviders()).toEqual([])
     } finally { await restore() }
   })
 
-  it('allows switching BOTH regions off, leaving a recoverable empty plugin', async () => {
-    // "I don't use either side" is a legitimate state (it just parks the
-    // plugin). It must not throw, and both routes must come back on request —
-    // the card always renders both tabs, so there is no way to get locked out.
+  it('allows switching the provider off, leaving a recoverable empty plugin', async () => {
+    // "I don't use this right now" is a legitimate state (it just parks the
+    // plugin). It must not throw, and the route must come back on request — the
+    // card always renders its panel, so there is no way to get locked out.
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
@@ -352,19 +344,19 @@ describe('per-region provider switch (issue #11)', () => {
     try {
       await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
 
-      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: false }, ai: { enabled: false } } })
+      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: false } } })
       await expect.poll(() => ctx.llm.listProviders().length).toBe(0)
       expect(ctx.llm.listConfigurableProviders()).toEqual([])
 
-      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: true }, ai: { enabled: true } } })
+      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { enabled: true } } })
       await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae', 'trae-global'])
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae'])
     } finally { await restore() }
   })
 
-  it('serves both providers when the config predates the switch', async () => {    // Opt-out semantics: a config with no `enabled` key at all keeps the old
-    // behaviour, so upgrading the plugin never silently removes a provider.
+  it('serves the provider when the config predates the switch', async () => {
+    // Opt-out semantics: a config with no `enabled` key at all keeps the old
+    // behaviour, so upgrading the plugin never silently removes the provider.
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
@@ -372,8 +364,7 @@ describe('per-region provider switch (issue #11)', () => {
     const restore = await isolatedPlugin(ctx, { regions: { cn: { lastCatalog: [], enabledModelIds: [], imageModelIds: [], contextBudgets: {} } } })
     try {
       await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
-      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae', 'trae-global'])
+      expect(ctx.llm.listConfigurableProviders().map(entry => entry.provider)).toEqual(['trae'])
     } finally { await restore() }
   })
 })
@@ -433,18 +424,20 @@ describe('per-region model slots', () => {
     } finally { await restore() }
   })
 
-  it('an ai slot feeds the international provider only, never the CN runtime', async () => {
+  it('ignores an ai slot entirely, since no provider reads it any more', async () => {
+    // An upgraded document can still carry `regions.ai` from 4.19.x. Nothing
+    // serves that slot now, so a save into it must change nothing at all: the CN
+    // provider keeps its own roster and no foreign model appears. Pinned because
+    // the schema still ACCEPTS the key (dropping it would reject the document on
+    // load), so the "it is inert" claim has to be tested rather than assumed.
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
     const restore = await isolatedPlugin(ctx)
     try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
 
-      // An international directory saved into the ai slot: it is the
-      // international provider's own state, so that provider serves it — while
-      // the CN provider keeps serving the CN roster and never the ai one.
       await ctx.settings.update(Trae.TRAE_SETTINGS_NS, {
         regions: {
           ai: {
@@ -457,63 +450,32 @@ describe('per-region model slots', () => {
         },
       })
 
-      const globalIds = (await ctx.llm.listModels('trae-global')).map(model => model.id)
-      expect(globalIds).toContain('gpt-5.4')
-      // The CN provider is untouched by the international slot's save.
       const cnIds = (await ctx.llm.listModels('trae')).map(model => model.id)
       expect(cnIds).not.toContain('gemini-3.1-pro')
       expect(cnIds).not.toContain('gpt-5.4')
       for (const fallback of ['DeepSeek-V4-Flash-Official', 'glm-5.2']) {
         expect(cnIds).toContain(fallback)
       }
+      // No second provider appeared to consume it.
+      expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['trae'])
     } finally { await restore() }
   })
 
-  it('a CN-slot save leaves the international provider untouched', async () => {
+  it('applies the image opt-in from the cn slot', async () => {
     const ctx = new Context()
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
     const restore = await isolatedPlugin(ctx)
     try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
 
-      // The CN tab's save writes regions.cn (the flat fields stand in for a
-      // pre-split CN config); that must never reach the international provider.
-      await ctx.settings.update(Trae.TRAE_SETTINGS_NS, {
-        regions: {
-          cn: {
-            lastCatalog: [{ id: 'kimi-k2.6', name: 'Kimi-K2.6', input: ['text'] }],
-            enabledModelIds: ['kimi-k2.6'],
-          },
-        },
-      })
-
-      const cnIds = (await ctx.llm.listModels('trae')).map(model => model.id)
-      expect(cnIds).toContain('kimi-k2.6')
-      const globalIds = (await ctx.llm.listModels('trae-global')).map(model => model.id)
-      expect(globalIds).not.toContain('kimi-k2.6')
-    } finally { await restore() }
-  })
-
-  it('applies the image opt-in per region without cross-contamination', async () => {
-    const ctx = new Context()
-    context = ctx
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(MemorySettings)
-    const restore = await isolatedPlugin(ctx)
-    try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
-
-      // The image opt-in is CN-only state, written into the volatile
-      // `regions.cn` slot (0.1.7 write gate).
+      // The image opt-in is written into the volatile `regions.cn` slot (0.1.7
+      // write gate).
       await ctx.settings.update(Trae.TRAE_SETTINGS_NS, { regions: { cn: { imageModelIds: ['DeepSeek-V4-Pro-Official'] } } })
 
       const cnModels = await ctx.llm.listModels('trae')
       expect(cnModels.find(model => model.id === 'DeepSeek-V4-Pro-Official')?.inputModalities).toEqual(['text', 'image'])
-      // The international provider's own directory carries no such opt-in.
-      const globalModels = await ctx.llm.listModels('trae-global')
-      expect(globalModels.find(model => model.id === 'DeepSeek-V4-Pro-Official')?.inputModalities ?? []).not.toContain('image')
     } finally { await restore() }
   })
 })
@@ -538,15 +500,15 @@ describe('catalog announcements (DSH 0.2.2)', () => {
     await ctx.plugin(MemorySettings)
     const restore = await isolatedPlugin(ctx)
     try {
-      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae-global')
+      await expect.poll(() => ctx.llm.listProviders().map(provider => provider.id)).toContain('trae')
 
       const announced: string[] = []
       ctx.on('llm/models-updated', (provider: string) => { announced.push(provider) })
 
       // The startup discovery has no credential here, so it falls back to the
-      // configured rows and announces both enabled panes (cn + ai; enterprise
-      // defaults off). Wait for that burst to land, then measure only writes.
-      await expect.poll(() => announced.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2)
+      // configured rows and announces the one enabled pane. Wait for that burst
+      // to land, then measure only writes.
+      await expect.poll(() => announced.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(1)
       announced.length = 0
 
       const savedCatalog = [{ id: 'glm-5.2', name: 'GLM-5.2', input: ['text'] }]
@@ -563,8 +525,8 @@ describe('catalog announcements (DSH 0.2.2)', () => {
 
 describe('settingsNamespaceOf', () => {
   it('uses the Loader entry id when the host provides one', () => {
-    expect(Trae.settingsNamespaceOf({ fiber: { entry: { options: { id: 'include:dsh-connect-trae' } } } }))
-      .toBe('include:dsh-connect-trae')
+    expect(Trae.settingsNamespaceOf({ fiber: { entry: { options: { id: 'include:dsh-trae-connect' } } } }))
+      .toBe('include:dsh-trae-connect')
   })
 
   it('falls back to the declared namespace when there is no Loader entry', () => {
@@ -601,7 +563,7 @@ describe('settingsNamespaceOf', () => {
       // point (the directory is what the harness looks up by EXACT match).
       await expect.poll(() => {
         const entries = ctx.llm.listConfigurableProviders()
-        return entries.length === 2 && entries.every(entry => entry.settingsNs === Trae.settingsNamespaceOf(ctx))
+        return entries.length === 1 && entries.every(entry => entry.settingsNs === Trae.settingsNamespaceOf(ctx))
       }).toBe(true)
     } finally { await restore() }
   })

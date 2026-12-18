@@ -97,7 +97,7 @@ class ConfigForms extends Service {
   constructor(owner: Context) { super(owner, 'configForms') }
   describe(): { getSnapshot(): { view: { namespaces: { ns: string }[] } }, subscribe(): () => void } {
     return {
-      getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-connect-trae' }] } }),
+      getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-trae-connect' }] } }),
       subscribe: () => () => {},
     }
   }
@@ -125,7 +125,7 @@ describe('the client entry registers a settings SECTION, not a Plugins-page card
     const slots = ctx.get('slots') as unknown as Slots
     const section = slots.registrations.find(entry => entry.name === 'settings.section')
     const icon = slots.registrations.find(entry => entry.name === 'settings.section.icon')
-    expect(section?.id).toBe('dsh-connect-trae')
+    expect(section?.id).toBe('dsh-trae-connect')
     // The id is what the shell filters the glyph by (`{ only: row.id }`), so a
     // mismatch is a silently missing icon, not an error anywhere.
     expect(icon?.id).toBe(section?.id)

@@ -19,7 +19,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+// `URL.pathname` keeps the percent-encoding, so a checkout under a path with
+// a space or a non-ASCII character (OneDrive's "文档", for one) resolves to a
+// directory that does not exist. The guard then reports every asset missing
+// and crashes on package.json — a release blocker caused by the path, not by
+// the content. Decode before touching the filesystem.
+const ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')
 const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex')
 
 /**

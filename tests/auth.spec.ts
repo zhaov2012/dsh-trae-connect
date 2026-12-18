@@ -127,6 +127,48 @@ describe('TraeCredentialStore', () => {
     await expect(store.current()).resolves.toMatchObject({ accessToken: 'desktop', source: 'desktop' })
   })
 
+  it('lists a browser sign-in as an account of its own', async () => {
+    // The whole point of the browser sign-in: a machine with NO Trae app must
+    // still show an account the plugin can bill. The roster is built from
+    // `readAll()` — desktop logins MERGED with the plugin's own file — so a
+    // credential that only ever existed in the own file is still a row, and it
+    // is named as the browser sign-in rather than as a plugin copy of the app.
+    const dir = await temp(); const file = join(dir, 'storage.json'); const own = join(dir, 'own.json')
+    await writeFile(file, storage('desktop-token', Date.now() + 3_600_000, undefined, 'other-user'))
+    await writeFile(own, JSON.stringify({ version: 2, credentials: [{
+      accessToken: 'web-token', refreshToken: 'rt', userId: 'web-user', host: 'https://api.trae.cn',
+      expiresAtMs: Date.now() + 3_600_000, source: 'web', edition: 'cn',
+    }] }))
+    const store = new TraeCredentialStore({ storagePath: file, edition: 'cn', ownPath: own, refresh: async () => { throw new Error('unused') } })
+
+    const accounts = await store.accounts()
+    const web = accounts.filter(account => account.accountName === 'web-user')
+    expect(web).toHaveLength(1)
+    expect(web[0]).toMatchObject({ source: 'web', edition: 'cn' })
+  })
+
+  it('keeps ONE row for an account on both sides, and the browser sign-in owns it', async () => {
+    // The desktop token even expires LATER — the case that used to hand the
+    // account back to the app, because "the fresher copy wins" was the whole
+    // rule. The web copy is bound to the PLUGIN's device identity, so keeping
+    // the desktop copy would make every refresh fail with
+    // `20403 Token device not match`. So the browser sign-in wins outright.
+    const dir = await temp(); const file = join(dir, 'storage.json'); const own = join(dir, 'own.json')
+    await writeFile(file, storage('desktop-token', Date.now() + 86_400_000, undefined, 'same-user'))
+    await writeFile(own, JSON.stringify({ version: 2, credentials: [{
+      accessToken: 'web-token', refreshToken: 'rt', userId: 'same-user', host: 'https://api.trae.cn',
+      expiresAtMs: Date.now() + 3_600_000, source: 'web', edition: 'cn',
+    }] }))
+    const store = new TraeCredentialStore({ storagePath: file, edition: 'cn', ownPath: own, refresh: async () => { throw new Error('unused') } })
+
+    // ONE account, ONE row — never two rows for one login.
+    const accounts = await store.accounts()
+    expect(accounts).toHaveLength(1)
+    expect(accounts[0]).toMatchObject({ source: 'web' })
+    // ...and the copy that gets billed is the browser one.
+    await expect(store.current()).resolves.toMatchObject({ accessToken: 'web-token', source: 'web' })
+  })
+
   it('uses a still-valid token when refresh fails and rejects an expired refresh token', async () => {
     const dir = await temp(); const fresh = join(dir, 'fresh.json'); const expired = join(dir, 'expired.json')
     await writeFile(fresh, storage('usable', Date.now() + 60_000))
@@ -208,15 +250,15 @@ describe('TraeCredentialStore', () => {
     // whatever the machine holds right now — the copy is what survives the next
     // app sign-in.
     const dir = await temp()
-    const cn = join(dir, 'cn.json'); const sg = join(dir, 'sg.json'); const own = join(dir, 'own.json')
+    const cn = join(dir, 'cn.json'); const solo = join(dir, 'solo.json'); const own = join(dir, 'own.json')
     await writeFile(cn, storage('cn-token', Date.now() + 3_600_000, undefined, 'cn-user'))
-    await writeFile(sg, intlStorage('sg-token', Date.now() + 3_600_000, 'sg-user'))
+    await writeFile(solo, storage('solo-token', Date.now() + 3_600_000, undefined, 'solo-user'))
     const store = new TraeCredentialStore({ ownPath: own, refresh: async () => { throw new Error('unused') } })
-    store.candidates = () => [{ edition: 'cn', path: cn, source: 'desktop' }, { edition: 'sg', path: sg, source: 'desktop' }]
+    store.candidates = () => [{ edition: 'cn', path: cn, source: 'desktop' }, { edition: 'solo', path: solo, source: 'desktop' }]
     await expect(store.accounts()).resolves.toHaveLength(2)
     const doc = JSON.parse(await readFile(own, 'utf8')) as { version: number; credentials: { userId: string; source: string }[] }
     expect(doc.version).toBe(2)
-    expect(doc.credentials.map(entry => entry.userId).sort()).toEqual(['cn-user', 'sg-user'])
+    expect(doc.credentials.map(entry => entry.userId).sort()).toEqual(['cn-user', 'solo-user'])
     expect(doc.credentials.every(entry => entry.source === 'dsh')).toBe(true)
     // A second refresh does not duplicate or rewrite anything.
     await expect(store.accounts()).resolves.toHaveLength(2)
@@ -294,15 +336,15 @@ describe('TraeCredentialStore', () => {
     await expect(store.accounts()).resolves.toHaveLength(2)
   })
 
-  it('auto mode discovers every desktop edition but only the CN CLI home', () => {
+  it('auto mode discovers every CN desktop edition and only the CN CLI home', () => {
     const store = new TraeCredentialStore({ ownPath: '/tmp/unused-trae-own', refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
     const candidates = store.candidates()
     const editions = candidates.map(candidate => candidate.edition)
-    // Every desktop install is discovered: the plugin routes by the
-    // credential's own region, so international editions must be scanned too.
-    expect(new Set(editions)).toEqual(new Set(['cn', 'sg', 'solo', 'solo-sg']))
-    // The international CLI home (`~/.trae`) is NOT probed: its token carries
-    // no host claim and the SG default host is unverified (INTL_SG_EVIDENCE.md §5).
+    // Both CN packages are scanned: they are two separate installs with their
+    // own storage files, and a machine may hold either or both.
+    expect(new Set(editions)).toEqual(new Set(['cn', 'solo']))
+    // The international CLI home (`~/.trae`) is NOT probed: this build serves
+    // only the CN region, so its token could never be routed anywhere.
     const cliEditions = candidates.filter(candidate => candidate.source === 'cli').map(candidate => candidate.edition)
     expect(cliEditions).toEqual(['cn'])
   })
@@ -310,21 +352,19 @@ describe('TraeCredentialStore', () => {
   it('keeps an explicit edition config narrowing both desktop and CLI scans', () => {
     const soloStore = new TraeCredentialStore({ edition: 'solo', ownPath: '/tmp/unused-trae-own', refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
     expect(soloStore.candidates().every(candidate => candidate.edition === 'solo')).toBe(true)
-    const intlStore = new TraeCredentialStore({ edition: 'solo-sg', ownPath: '/tmp/unused-trae-own', refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
-    const intlCandidates = intlStore.candidates()
+    const cnStore = new TraeCredentialStore({ edition: 'cn', ownPath: '/tmp/unused-trae-own', refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
+    const cnCandidates = cnStore.candidates()
     // The candidate COUNT is platform-dependent by design: Linux probes several
-    // directory spellings per edition (`trae-solo` and `TRAE SOLO` both name the
-    // international SOLO install), while macOS and Windows resolve one. Assert
-    // the narrowing itself — every candidate is this edition's desktop install —
-    // rather than a host-specific count.
-    expect(intlCandidates.length).toBeGreaterThan(0)
-    expect(intlCandidates.every(candidate => candidate.edition === 'solo-sg' && candidate.source === 'desktop')).toBe(true)
+    // directory spellings for the same install while macOS and Windows resolve
+    // one. Assert the narrowing itself rather than a host-specific count.
+    expect(cnCandidates.length).toBeGreaterThan(0)
+    expect(cnCandidates.every(candidate => candidate.edition === 'cn')).toBe(true)
   })
 
   it('normalizes the userRegion claim from the decrypted storage document', () => {
     expect(normalizeTraeCredential({
       token: 'at', userId: 'u', host: 'https://growsg-normal.trae.ai', userRegion: { region: 'SG', _aiRegion: 'SG' }, expiredAt: '2030-01-01T00:00:00.000Z',
-    }, 'solo-sg', 'desktop')).toMatchObject({ userRegion: 'SG', edition: 'solo-sg' })
+    }, 'solo', 'desktop')).toMatchObject({ userRegion: 'SG', edition: 'solo' })
     expect(normalizeTraeCredential({ token: 'at', expiredAt: '2030-01-01T00:00:00.000Z' }, 'cn', 'desktop')?.userRegion).toBeUndefined()
   })
 
@@ -355,50 +395,49 @@ describe('TraeCredentialStore', () => {
     await expect(store.desktopFilePresent()).resolves.toBe(false)
   })
 
-  it('discovers an international account alongside CN ones and reports its region', async () => {
+  it('reports an international account as unsupported instead of listing it', async () => {
+    // This build serves only the CN region. An SG credential is still
+    // DISCOVERED — the card has to be able to explain a machine the user knows
+    // is signed in — but it is never offered, because every read would go to a
+    // gateway that does not exist here.
     const dir = await temp()
     const cn = join(dir, 'cn.json'); const intl = join(dir, 'intl.json')
     await writeFile(cn, storage('cn-token', Date.now() + 3_600_000, undefined, 'cn-user'))
     await writeFile(intl, intlStorage('intl-token', Date.now() + 3_600_000))
     const store = new TraeCredentialStore({ ownPath: join(dir, 'own'), refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
-    store.candidates = () => [{ edition: 'cn', path: cn, source: 'desktop' }, { edition: 'solo-sg', path: intl, source: 'desktop' }]
+    store.candidates = () => [{ edition: 'cn', path: cn, source: 'desktop' }, { edition: 'solo', path: intl, source: 'desktop' }]
     const accounts = await store.accounts()
-    expect(accounts.map(account => account.accountName)).toEqual(['cn-user', 'intl-user'])
-    // The routing bucket derives from the credential's own claim: the SG
-    // credential (userRegion SG, growsg host) is `ai`, the CN one is `cn`.
-    expect(accounts.map(account => account.region)).toEqual(['cn', 'ai'])
-    store.selectAccount(accounts[1]!.id)
-    await expect(store.resolve()).resolves.toMatchObject({ accessToken: 'intl-token', host: 'https://growsg-normal.trae.ai', userRegion: 'SG' })
+    expect(accounts.map(account => account.accountName)).toEqual(['cn-user'])
+    expect(accounts.map(account => account.region)).toEqual(['cn'])
+    await expect(store.unsupportedCredentials()).resolves.toEqual([{ region: 'ai', accountName: 'intl-user' }])
   })
 
-  it('keeps an international account refreshed in the own copy', async () => {
+  it('never bills an international copy that sits in the own file', async () => {
     const dir = await temp()
     const desktop = join(dir, 'cn.json'); const own = join(dir, 'own.json')
-    // The desktop is currently signed in to a different (CN) account; the own
-    // copy still holds the international account's refreshed credential.
     await writeFile(desktop, storage('cn-token', Date.now() + 3_600_000, undefined, 'cn-user'))
-    await writeFile(own, JSON.stringify({ version: 1, credential: {
+    await writeFile(own, JSON.stringify({ version: 2, credentials: [{
       accessToken: 'refreshed', refreshToken: 'rt', userId: 'intl-user', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-      expiresAtMs: Date.now() + 86_400_000, source: 'dsh', edition: 'solo-sg',
-    } }))
+      expiresAtMs: Date.now() + 86_400_000, source: 'dsh', edition: 'solo',
+    }] }))
     const store = new TraeCredentialStore({ ownPath: own, refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
     store.candidates = () => [{ edition: 'cn', path: desktop, source: 'desktop' }]
-    // Both accounts surface: the international edition's refreshed copy is no
-    // longer dropped for not being a CN edition.
+    // Only the CN account is offered; the SG copy is left on disk untouched so
+    // a downgrade to an international build can still find it.
     const accounts = await store.accounts()
-    expect(accounts.map(account => account.accountName)).toEqual(['cn-user', 'intl-user'])
-    expect(accounts.map(account => account.region)).toEqual(['cn', 'ai'])
-    store.selectAccount(accounts[1]!.id)
-    await expect(store.current()).resolves.toMatchObject({ accessToken: 'refreshed', source: 'dsh', edition: 'solo-sg' })
+    expect(accounts.map(account => account.accountName)).toEqual(['cn-user'])
+    await expect(store.current()).resolves.toMatchObject({ accessToken: 'cn-token' })
+    expect(await readFile(own, 'utf8')).toContain('refreshed')
   })
 
-  it('rejects an international CLI token with a diagnosable error instead of misrouting it', async () => {
-    const dir = await temp(); const token = join(dir, 'trae-jwt-token')
-    await writeFile(token, cliJwtContent('intl-cli-user', Math.floor((Date.now() + 86_400_000) / 1000)))
-    const store = new TraeCredentialStore({ storagePath: token, edition: 'solo-sg', ownPath: join(dir, 'own'), refresh: async () => { throw new Error('unused') } })
+  it('refuses an international credential with a region verdict, not a generic miss', async () => {
+    const dir = await temp(); const intl = join(dir, 'intl.json')
+    await writeFile(intl, intlStorage('intl-token', Date.now() + 3_600_000))
+    const store = new TraeCredentialStore({ ownPath: join(dir, 'own'), refresh: async () => { throw new Error('unused') } })
+    store.candidates = () => [{ edition: 'solo', path: intl, source: 'desktop' }]
     await expect(store.status()).resolves.toEqual({ state: 'signed-out' })
-    const { failures } = await store.diagnose()
-    expect(failures.some(failure => failure.reason === 'invalid' && /only verified for the CN region/.test(failure.message ?? ''))).toBe(true)
+    // A local verdict beats a 401 from a gateway this build cannot reach.
+    await expect(store.resolve()).rejects.toThrow(/only serves the CN region|region/i)
   })
 })
 
@@ -688,17 +727,18 @@ describe('TraeCredentialStore with a CLI-only sign-in', () => {
 })
 
 describe('TraeCredentialStore region scoping', () => {
-  /** One CN install and one international install, each with its own file. */
-  async function mixedInstalls(dir: string): Promise<{ cn: string, ai: string }> {
+  /** A CN install plus an international one, each with its own file. */
+  async function mixedInstalls(dir: string): Promise<{ cn: string, intl: string }> {
     const cnFile = join(dir, 'cn-storage.json')
-    const aiFile = join(dir, 'ai-storage.json')
+    const intlFile = join(dir, 'intl-storage.json')
     await writeFile(cnFile, storage('cn-token', Date.now() + 3_600_000, Date.now() + 86_400_000, 'cn-user'))
-    await writeFile(aiFile, intlStorage('ai-token', Date.now() + 3_600_000, 'intl-user'))
-    return { cn: cnFile, ai: aiFile }
+    await writeFile(intlFile, intlStorage('intl-token', Date.now() + 3_600_000, 'intl-user'))
+    return { cn: cnFile, intl: intlFile }
   }
 
-  /** A store pinned to one region, with both installs offered as candidates. */
-  function regionStore(dir: string, region: 'cn' | 'ai', files: { cn: string, ai: string }): TraeCredentialStore {
+  /** A store pinned to the CN region, with both installs offered as candidates. */
+  function regionStore(dir: string, files: { cn: string, intl: string }): TraeCredentialStore {
+    const region = 'cn' as const
     const store = new TraeCredentialStore({
       region,
       ownPath: join(dir, `own-${region}.json`),
@@ -707,32 +747,20 @@ describe('TraeCredentialStore region scoping', () => {
     })
     store.candidates = () => [
       { edition: 'cn', path: files.cn, source: 'desktop' },
-      { edition: 'solo-sg', path: files.ai, source: 'desktop' },
+      { edition: 'solo', path: files.intl, source: 'desktop' },
     ]
     return store
   }
 
-  it('a region-scoped store only sees its own region accounts', async () => {
+  it('a region-scoped store only sees accounts that claim its region', async () => {
     const dir = await temp()
     const files = await mixedInstalls(dir)
-    const cn = regionStore(dir, 'cn', files)
-    const ai = regionStore(dir, 'ai', files)
-
+    const cn = regionStore(dir, files)
     expect((await cn.accounts()).map(account => account.region)).toEqual(['cn'])
-    expect((await ai.accounts()).map(account => account.region)).toEqual(['ai'])
     expect((await cn.current())?.accessToken).toBe('cn-token')
-    expect((await ai.current())?.accessToken).toBe('ai-token')
-  })
-
-  it('does not resolve the other region\'s explicitly selected account', async () => {
-    const dir = await temp()
-    const files = await mixedInstalls(dir)
-    const cnAccountId = (await regionStore(dir, 'cn', files).accounts())[0]?.id
-    const ai = regionStore(dir, 'ai', files)
-    ai.selectAccount(cnAccountId)
-    // A CN account id in the international store: not found → undefined, never
-    // a silent fallback to the international account.
-    await expect(ai.current()).resolves.toBeUndefined()
+    // The SG install is on the same machine and holds a valid token, yet the
+    // CN store must never bill it.
+    expect((await cn.accounts()).map(account => account.accountName)).toEqual(['cn-user'])
   })
 
   it('the legacy single own copy serves only the region it belongs to', async () => {
@@ -750,45 +778,36 @@ describe('TraeCredentialStore region scoping', () => {
       legacyOwnPath: legacy,
       refresh: async () => { throw new Error('unused') },
     })
-    const ai = new TraeCredentialStore({
-      region: 'ai',
-      ownPath: join(dir, 'own-ai.json'),
-      legacyOwnPath: legacy,
-      refresh: async () => { throw new Error('unused') },
-    })
     cn.candidates = () => []
-    ai.candidates = () => []
 
     expect((await cn.current())?.accessToken).toBe('legacy-cn')
-    // The international region never inherits the CN credential.
-    await expect(ai.current()).resolves.toBeUndefined()
   })
 
-  it('a region refresh persists into the region own file, leaving the legacy copy alone', async () => {
+  it('a refresh persists into the region own file, leaving the legacy copy alone', async () => {
     const dir = await temp()
     const legacy = join(dir, 'legacy-own.json')
-    const regionFile = join(dir, 'own-ai.json')
-    const file = join(dir, 'ai-storage.json')
-    await writeFile(file, intlStorage('ai-old', Date.now() - 1000, 'intl-user'))
+    const regionFile = join(dir, 'own-cn.json')
+    const file = join(dir, 'cn-storage.json')
+    await writeFile(file, storage('cn-old', Date.now() - 1000, undefined, 'cn-user'))
     await writeFile(legacy, JSON.stringify({ version: 1, credential: {
-      accessToken: 'legacy-cn', userId: 'cn-user', accountName: 'cn-user',
+      accessToken: 'legacy-other', userId: 'other-user', accountName: 'other-user',
       host: 'https://api.trae.cn', expiresAtMs: Date.now() + 86_400_000,
       edition: 'cn', source: 'desktop',
     } }))
     const store = new TraeCredentialStore({
-      region: 'ai',
+      region: 'cn',
       ownPath: regionFile,
       legacyOwnPath: legacy,
-      refresh: async () => ({ accessToken: 'ai-refreshed', expiresAtMs: Date.now() + 3_600_000 }),
+      refresh: async () => ({ accessToken: 'cn-refreshed', expiresAtMs: Date.now() + 3_600_000 }),
     })
-    store.candidates = () => [{ edition: 'solo-sg', path: file, source: 'desktop' }]
+    store.candidates = () => [{ edition: 'cn', path: file, source: 'desktop' }]
 
-    await expect(store.resolve()).resolves.toMatchObject({ accessToken: 'ai-refreshed', source: 'dsh' })
+    await expect(store.resolve()).resolves.toMatchObject({ accessToken: 'cn-refreshed', source: 'dsh' })
     const saved = JSON.parse(await readFile(regionFile, 'utf8')) as { credentials: { accessToken: string }[] }
-    expect(saved.credentials[0]?.accessToken).toBe('ai-refreshed')
-    // The legacy copy carried the other region and is untouched by this write.
+    expect(saved.credentials[0]?.accessToken).toBe('cn-refreshed')
+    // The legacy copy carried the OTHER account and is untouched by this write.
     const untouched = JSON.parse(await readFile(legacy, 'utf8')) as { credential: { accessToken: string } }
-    expect(untouched.credential.accessToken).toBe('legacy-cn')
+    expect(untouched.credential.accessToken).toBe('legacy-other')
   })
 
   it('logout removes every plugin-owned copy the store could read', async () => {

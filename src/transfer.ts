@@ -17,7 +17,7 @@
  *   导出时 `auth_raw` 直接携带原始认证文档（桌面 storage 文档或 `{auth,
  *   account}` 双键块），供写入桌面认证文件的工具原样消费。
  *
- * @module dsh-connect-trae/transfer
+ * @module dsh-trae-connect/transfer
  */
 
 import { traeAccountId, type TraeCredential } from './auth.ts'
@@ -226,7 +226,6 @@ function rawRoot(raw: unknown): Record<string, unknown> | undefined {
  */
 function editionOfDomain(host: string): TraeEdition | undefined {
   const region = regionOfHost(host)
-  if (region === 'ai') return 'sg'
   if (region === 'cn') return 'cn'
   return undefined
 }

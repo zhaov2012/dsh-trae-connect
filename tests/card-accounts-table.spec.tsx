@@ -168,6 +168,36 @@ describe('the account rows in the card', () => {
     expect(accountRow('demo-user').textContent).not.toContain('row.regionCn')
   })
 
+  it('labels a browser sign-in as its own source', async () => {
+    stubFetch(usageDocument({
+      accounts: [
+        ...ACCOUNTS,
+        {
+          id: 'account-3',
+          accountName: 'WebCN',
+          edition: 'cn',
+          region: 'cn',
+          source: 'web',
+          tokenExpiresAtMs: Date.now() + 3_600_000,
+          selected: false,
+        },
+      ],
+    }))
+    const { scope } = makeScope()
+    await renderOpen(scope)
+
+    // 网页登录来的凭据必须有自己的来源标签。
+    //
+    // WHY THIS MATTERS: the source column is what tells the user WHERE a
+    // credential came from, and the three old labels (桌面端 / Trae CLI /
+    // 插件副本) do not cover the browser sign-in. Falling through to 「插件副本」
+    // was wrong twice over: it hid that the token was obtained in the BROWSER,
+    // and it claimed a desktop-derived provenance for a credential that never
+    // touched the desktop app.
+    expect(accountRow('WebCN').textContent).toContain('row.sourceWeb')
+    expect(accountRow('WebCN').textContent).not.toContain('row.sourceDsh')
+  })
+
   it('marks the bound account and does not offer it an action', async () => {
     stubFetch(usageDocument())
     const { scope } = makeScope()

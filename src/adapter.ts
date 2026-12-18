@@ -17,50 +17,32 @@ import type { TraeRegion } from './region.ts'
 export const TRAE_PROVIDER = 'trae'
 
 /**
- * Provider route this bundle owns for the CN **enterprise (tenant)** gateway.
+ * The provider ids one region publishes, in model-picker order.
  *
- * A separate provider id, not a mode switch, because the two pools bill
- * differently: a tenant account (`tob_online`) is served by BOTH gateways with
- * the SAME credential, and only the enterprise one draws on the enterprise
- * pool. Exposing one id would force a per-call guess about who pays.
- *
- * It never falls back to the consumer pool: picking this provider is the user
- * saying "bill the tenant", so a refusal is reported as an error instead of
- * being silently re-run against the personal quota.
+ * CN-only fork: exactly one id. The enterprise (tenant) pool and the
+ * international pool were removed together with their gateways, so there is
+ * nothing else to publish — and nothing else to bill against.
  */
-export const TRAE_ENTERPRISE_PROVIDER = 'trae-enterprise'
-
-/**
- * Provider route this bundle owns for the international (trae.ai) gateway.
- * Named `-global` to match the plugin family's convention (`workbuddy-global`);
- * the internal region bucket stays `ai`, which is the gateway/protocol name.
- */
-export const TRAE_AI_PROVIDER = 'trae-global'
-
-/** The provider ids one region publishes, in model-picker order. */
 export const TRAE_PROVIDER_IDS: Readonly<Record<TraeRegion, readonly string[]>> = {
-  cn: [TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER],
-  ai: [TRAE_AI_PROVIDER],
+  cn: [TRAE_PROVIDER],
 }
 
 /** Each region's default (first) provider id. */
 export const TRAE_PROVIDERS: Readonly<Record<TraeRegion, string>> = {
   cn: TRAE_PROVIDER,
-  ai: TRAE_AI_PROVIDER,
 }
 
 /**
  * Which chat pool a provider bills against.
  *
- * `trae` and `trae-global` keep the behaviour they always had (the consumer
- * SOLO pool); `trae-enterprise` is the only id that reaches the tenant gateway.
+ * CN-only fork: the consumer SOLO pool is the only one that exists. The
+ * enterprise (tenant) pool went away with its gateway, so there is no second
+ * billing route left to name.
  */
-export type TraeProviderRoute = 'solo' | 'enterprise'
+export type TraeProviderRoute = 'solo'
 
 export const TRAE_PROVIDER_ROUTES: Readonly<Record<string, TraeProviderRoute>> = {
   [TRAE_PROVIDER]: 'solo',
-  [TRAE_ENTERPRISE_PROVIDER]: 'enterprise',
-  [TRAE_AI_PROVIDER]: 'solo',
 }
 
 /** Chat pool a provider id bills against; `undefined` for an unknown id. */
@@ -71,14 +53,11 @@ export function routeOfTraeProvider(provider: string): TraeProviderRoute | undef
 /** Human-readable provider names, shown in the DSH model picker. */
 export const TRAE_PROVIDER_DISPLAY_NAMES: Readonly<Record<TraeRegion, string>> = {
   cn: 'Trae',
-  ai: 'Trae Global',
 }
 
 /** Display name per provider id (the region table above only names the default). */
 export const TRAE_PROVIDER_ID_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   [TRAE_PROVIDER]: 'Trae',
-  [TRAE_ENTERPRISE_PROVIDER]: 'Trae 企业版',
-  [TRAE_AI_PROVIDER]: 'Trae Global',
 }
 
 /** Display name of a provider id. */
@@ -100,7 +79,7 @@ const INERT_AUTH: { credentials: CredentialStore; authContext: AuthContext } = {
   credentials: {
     async read() { return undefined },
     async list() { return [] },
-    async modify() { throw new Error('dsh-connect-trae has no pi-ai credential lifecycle') },
+    async modify() { throw new Error('dsh-trae-connect has no pi-ai credential lifecycle') },
     async delete() {},
   },
   authContext: {
@@ -167,8 +146,9 @@ const INERT_AUTH: { credentials: CredentialStore; authContext: AuthContext } = {
  * than shared, and the numbers are asserted in tests/adapter-image-budget-023.
  *
  * The BYTE bound is the one field here that is not a host contract: it has to
- * match the gateway at the other end, and the gateways disagree (issue #81).
- * See {@link ENTERPRISE_MAX_REQUEST_IMAGE_BYTES}.
+ * match the gateway at the other end (issue #81). The CN gateway has no
+ * comparable cap (measured 2026-11-09: `trae-api-cn.mchost.guru` answered 401
+ * at 48 MiB), so it keeps the host default.
  */
 const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 20_971_520,
@@ -183,67 +163,6 @@ const REQUEST_IMAGE_BUDGETS = {
   // value keeping the equal share above 1 MiB on a 20 MiB route.
   requestImageBudgetCount: 14,
 } as const
-
-/**
- * `requestImageBudgetCount` for the enterprise route.
- *
- * Separate from {@link REQUEST_IMAGE_BUDGETS} because the divisor depends on
- * the route's own `maxRequestImageBytes`: that route carries 8 MiB, so the
- * largest divisor keeping its share above 1 MiB is 5, not 14. Reusing 14 there
- * would leave 449_388 bytes of share and silently cut the per-image cap to 43%
- * of the value the same object declares.
- */
-const ENTERPRISE_REQUEST_IMAGE_BUDGET_COUNT = 5
-
-/**
- * Request-image byte bound for the enterprise route, in bytes (8 MiB).
- *
- * WHY THE HOST DEFAULT IS WRONG HERE. `maxRequestImageBytes` is not a taste
- * setting — DSH compares it against the base64 aggregate of every image a
- * request re-inlines, and raising `IMAGE_OFFLOAD_REQUIRED` is how the oldest
- * images get replaced by placeholders and the request retried. That only works
- * if the bound is BELOW what the gateway accepts: a bound above it means the
- * host believes an unsendable request fits and sends it anyway.
- *
- * Measured 2026-11-09 with unauthenticated probes (openresty rejects on body
- * size before authentication, so no credentials or credits are involved):
- *
- *   console.enterprise.trae.cn, /api/agent/v3/create_agent_task AND
- *   /api/agent/v3/llm_utils_chat:
- *     10_485_758 bytes -> 401        10_485_762 bytes -> 413
- *     => the cap is exactly 10 MiB (10_485_760)
- *
- * The other two regions have no comparable cap: `trae-api-cn.mchost.guru`
- * answered 401 at 48 MiB and `coresg-normal.trae.ai` at 20 MiB, so they keep
- * the host default — lowering them would offload images those gateways accept.
- *
- * WHY 8 MiB AND NOT 10. The budget bounds the IMAGES; the request also carries
- * the system prompt, tool declarations and message text. 8 MiB leaves 2 MiB of
- * envelope. The failure this fixes: a real 15-image session reached 12.32 MB of
- * base64 image payload, under the old 20 MiB budget and over the 10 MiB cap,
- * and died at step 20 with `413 Request Entity Too Large`.
- *
- * THE 2 MiB ENVELOPE IS NOT ENOUGH FOR LONG SESSIONS (issue #116). This comment
- * used to claim the measured requests "did not come close to" 2 MiB because
- * tool declarations are only ~49 KB. That reasoning was wrong: tool
- * declarations are FIXED, while the envelope's real occupant — message text —
- * grows with the session. A reported 45-image session measured 8,220,408 B of
- * base64 images (164 KiB UNDER this budget, so `requiredImageOffload()` returned
- * 0 and offload never fired) plus ~2.13 MiB of text, for ~9.97 MiB against the
- * 10 MiB cap. Every round then re-sent the same oversized body: permanent 413.
- *
- * This is NOT fixable by lowering the number. Any fixed envelope loses to text
- * that grows without bound; lowering it only moves the cliff. The real defect
- * is that `maxRequestImageBytes` bounds a PART while the gateway bounds the
- * WHOLE body, and `/compact` cannot help because it replays the same prefix to
- * reuse the KV cache — its request is never smaller than the one that failed.
- * Reported upstream:
- * https://github.com/deepseek-ai/deepseek-harness/discussions/15155
- *
- * Do NOT read this constant as a safety guarantee for long sessions.
- */
-const ENTERPRISE_MAX_REQUEST_IMAGE_BYTES = 8_388_608
-
 /**
  * The 0.2.3-only image fields this profile must also carry (issue #96).
  *
@@ -271,40 +190,24 @@ interface PiAiImageBudgetFields023 {
 /**
  * Image-request budgets for one route.
  *
- * The byte bound is region-specific; every other field is shared. Kept as a
- * function rather than two constants so the shared fields cannot drift apart.
- *
- * The enterprise arm overrides TWO fields, and they move together:
- * `maxRequestImageBytes` shrinks to 8 MiB for issue #81, and
- * `requestImageBudgetCount` shrinks with it so the equal share stays above the
- * 1 MiB per-image cap. Overriding only the first would leave the divisor sized
- * for a 20 MiB route and let the share — not the cap — decide the limit.
- *
- * The return type is the profile's own field types rather than
- * `typeof REQUEST_IMAGE_BUDGETS`: that constant is `as const`, so its
- * `maxRequestImageBytes` is the LITERAL `20_971_520` and the enterprise arm
- * would not typecheck against it.
+ * Kept as a function rather than a bare constant so the returned object keeps
+ * the profile's own field types: `REQUEST_IMAGE_BUDGETS` is `as const`, so its
+ * `maxRequestImageBytes` is the LITERAL `20_971_520`, which does not typecheck
+ * against the profile's `number` field.
  * @param providerId - the route whose gateway will receive the request.
  */
 function requestImageBudgets(
-  providerId: string,
 ): Pick<
   ResolvedPiAiProviderProfile,
   'maxRequestImageBytes' | 'requestImagePixelBudget' | 'maxRequestImages' | 'imageOffloadCountQuantum'
 > & PiAiImageBudgetFields023 {
-  return providerId === TRAE_ENTERPRISE_PROVIDER
-    ? {
-        ...REQUEST_IMAGE_BUDGETS,
-        maxRequestImageBytes: ENTERPRISE_MAX_REQUEST_IMAGE_BYTES,
-        requestImageBudgetCount: ENTERPRISE_REQUEST_IMAGE_BUDGET_COUNT,
-      }
-    : REQUEST_IMAGE_BUDGETS
+  return REQUEST_IMAGE_BUDGETS
 }
 
-function toPiModel(info: TraeModelInfo, baseUrl: string, providerId: string, withRate = true): Model<Api> {
+function toPiModel(info: TraeModelInfo, baseUrl: string, providerId: string): Model<Api> {
   return {
     id: info.id,
-    name: traeModelDisplayName(info, withRate),
+    name: traeModelDisplayName(info, true),
     api: 'openai-completions',
     provider: providerId,
     baseUrl,
@@ -749,13 +652,8 @@ export function createTraeAdapter(options: TraeAdapterOptions): TraeAdapter {
   // Getting it from the host would be wrong in exactly the case that produced
   // issue #27 — a nested older copy shadows the host's newer one.
   const generation = options.piAiGeneration ?? piAiRuntimeInfo().generation
-  /**
-   * The enterprise provider shows no rate: the multiplier belongs to the
-   * consumer pool, and this provider bills the tenant pool.
-   */
-  const showRate = options.provider !== TRAE_ENTERPRISE_PROVIDER
   const buildModels = (): Model<Api>[] => options.catalog.current()
-    .map(info => toPiModel(info, `${options.shim.baseUrl()}/v1`, providerId, showRate))
+    .map(info => toPiModel(info, `${options.shim.baseUrl()}/v1`, providerId))
 
   const base = createProvider({
     id: providerId,
@@ -779,7 +677,7 @@ export function createTraeAdapter(options: TraeAdapterOptions): TraeAdapter {
     provider: providerId,
     displayName: providerName,
     streamIdleTimeoutMs: TRAE_STREAM_IDLE_TIMEOUT_MS,
-    retryPolicy: resolveRetryPolicy(undefined, 'dsh-connect-trae retryPolicy'),
+    retryPolicy: resolveRetryPolicy(undefined, 'dsh-trae-connect retryPolicy'),
     configuredMaxTokens: new Map(),
     // DSH 0.1.5 made `modelErrors` a required field on this profile: the
     // adapter now consults it per model before a request and fails the call
@@ -802,7 +700,7 @@ export function createTraeAdapter(options: TraeAdapterOptions): TraeAdapter {
     // {@link FALLBACK_CONTEXT_WINDOW} itself — that is the guarantee, this is
     // the belt.
     defaultContextWindow: FALLBACK_CONTEXT_WINDOW,
-    ...requestImageBudgets(providerId),
+    ...requestImageBudgets(),
     piProvider: provider,
   }
   // Replacing (not mutating) the map is what `invalidate` uses to force the

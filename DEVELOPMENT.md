@@ -1,10 +1,10 @@
-# dsh-connect-trae 开发说明
+# dsh-trae-connect 开发说明
 
 ## 危险动作：不要在宿主运行时重建 `lib/`
 
 **先读这一节，再跑 `pnpm run build`。**
 
-开发常态是把本插件以**软链**装进 profile（`~/.dsh/profiles/<profile>/node_modules/dsh-connect-trae -> <本仓库>`），
+开发常态是把本插件以**软链**装进 profile（`~/.dsh/profiles/<profile>/node_modules/dsh-trae-connect -> <本仓库>`），
 于是**运行中的 DSH 宿主服务的正是本仓库 `lib/` 的字节**。在这里重建 `lib/`，等于当着一个活着的
 宿主的面改写它正在服务的客户端 bundle：宿主会重新 import，**渲染进程可能直接崩**。
 
@@ -40,7 +40,7 @@
 
 ```text
 DshProject/
-├── dsh-connect-trae/       # 当前实现项目
+├── dsh-trae-connect/       # 当前实现项目
 ├── dsh-workbuddy-connect/  # 已验证可用的成功参考
 └── dsh-trae-api/           # Trae 侧参考及失败样本
 ```
@@ -49,7 +49,7 @@ DshProject/
 
 - WorkBuddy 成功参考：<https://github.com/corrinehu/dsh-workbuddy-connect>
 - Trae API 参考：<https://github.com/Wang-JQ77/dsh-trae-api>
-- 当前目标项目：<https://github.com/dingminhua/dsh-connect-trae>
+- 当前目标项目：<https://github.com/zhaov2012/dsh-trae-connect>（上游 <https://github.com/dingminhua/dsh-connect-trae>）
 
 ## 开源合规要求
 
@@ -126,7 +126,7 @@ DshProject/
 - 发布后验证：核对 npm `version` 与 `dist-tags.latest`，并验证 DSH 从 npm 安装后的实际加载。
 - GitHub 发布形态：使用版本提交和带说明的 annotated tag，tag 必须指向包含对应代码与版本号的提交。
 
-`dsh-subagent-default-model` 只作为**对外展示和发布工程**的基准；`dsh-connect-trae` 的内部模块划分、协议适配、安全边界和测试结构根据 Trae 接入需求独立设计，以 `docs/IMPLEMENTATION_PLAN.md` 为准。任何真实发布、Git push、tag 或 npm publish 都必须在用户明确确认后执行。
+`dsh-subagent-default-model` 只作为**对外展示和发布工程**的基准；`dsh-trae-connect` 的内部模块划分、协议适配、安全边界和测试结构根据 Trae 接入需求独立设计，以 `docs/IMPLEMENTATION_PLAN.md` 为准。任何真实发布、Git push、tag 或 npm publish 都必须在用户明确确认后执行。
 
 ## 本地模型目录策略
 

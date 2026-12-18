@@ -13,7 +13,7 @@
  * regions-write helper.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactElement, ReactNode, SyntheticEvent } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import {
   regionPoolOf,
   nextRegionPool,
@@ -283,9 +283,6 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   const [selected, setSelected] = useState(() => new Set(saved.memberAccountIds ?? []))
   const [busy, setBusy] = useState<'test' | 'delete' | 'save' | undefined>(undefined)
   const [saveError, setSaveError] = useState<string | undefined>(undefined)
-  // The reference block is controlled so a background refresh — which re-renders
-  // this card on every poll — cannot collapse a section the user just opened.
-  const [moreRulesOpen, setMoreRulesOpen] = useState(false)
   const [testing, setTesting] = useState<{ done: number } | undefined>(undefined)
   const [rows, setRows] = useState<Readonly<Record<string, TraePoolTestRowView>>>({})
   // Per-row destructive delete IN FLIGHT (`delete` drops the plugin's credential
@@ -298,6 +295,7 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   const [deleteHint, setDeleteHint] = useState<
     | { kind: 'still-signed-in'; accountId: string; accountName: string; hadCopy: boolean }
     | { kind: 'app-running'; accountId: string; accountName: string; apps: readonly string[] }
+    | { kind: 'removed-but-signed-in'; accountId: string; accountName: string }
     | undefined
   >(undefined)
   const [log, setLog] = useState<LogEntry[]>([])
@@ -562,10 +560,16 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
     )
   }
 
-  /** Product names for the desktop apps a delete touched or was blocked by. */
+  /**
+   * Product names for the desktop apps a delete touched or was blocked by.
+   *
+   * Only two product names exist in this build (CN and TRAE SOLO); an older
+   * profile can still name an `sg` edition, and it is labelled as the CN app
+   * because that is the only Trae desktop product this build talks to.
+   */
   const appLabels = (editions: readonly string[]): string =>
     editions
-      .map(edition => t(`row.edition${edition === 'cn' ? 'Cn' : edition === 'sg' ? 'Sg' : edition === 'solo' ? 'Solo' : 'SoloSg'}`))
+      .map(edition => (edition === 'solo' || edition === 'solo-sg' ? t('row.editionSolo') : t('row.editionCn')))
       .join('、')
 
   /**
@@ -578,6 +582,14 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
    * mode worth its own message: a RUNNING Trae flushes its in-memory state back
    * over the file, so the Host refuses and names the app, and the card says to
    * quit it instead of reporting a generic failure the user cannot act on.
+   *
+   * The row leaves the pool as soon as the PLUGIN's copy is gone, even when the
+   * Trae app still holds the login: the Host lists only the accounts it holds a
+   * copy of, so the saved membership has to follow the account out — otherwise
+   * the stale id outlives the row and the account comes back as a ghost the user
+   * has to delete a second time. Every answer the Host gives is followed by a
+   * refresh, because waiting for the user to reopen the panel was the bug this
+   * replaces: the deleted account sat in the roster until then.
    */
   const deleteAccount = async (account: { accountId: string; accountName: string }): Promise<void> => {
     if (busy !== undefined || deletingIds.has(account.accountId)) return
@@ -588,16 +600,24 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
       const response = await fetch(resolveRequestUrl(withTraePoolAccount(panel, 'delete', account.accountId)), { method: 'POST' })
       const body = await response.json() as (TraeWebPoolDeleteAnswer & { reason?: string }) | undefined
       if (!response.ok) throw new Error(await poolFailureOf(t, response))
+      const deleted = body?.deleted === true
+      const stillSignedIn = body?.stillSignedIn === true
+      // `hadCopy` is ABSENT on a Host that predates the field: the card then
+      // falls back to the generic wording instead of guessing.
+      const hadCopy = body?.hadCopy !== false
       const blocked = body?.blockedApps ?? []
-      if (blocked.length > 0 && body?.deleted !== true) {
-        // Nothing was changed that a refresh could show; a running app owns the
-        // file we would rewrite, so the honest answer is "quit it and retry".
-        setDeleteHint({ kind: 'app-running', accountId: account.accountId, accountName: account.accountName, apps: blocked })
-        pushLog('warn', t('row.poolRowDeleteAppRunning', { accountName: account.accountName, apps: appLabels(blocked) }))
+      // The plugin's own copy is what a pool row is made of. Once it is erased
+      // the account has LEFT the plugin, even when the Trae app still holds the
+      // login — so the membership has to follow it out (see the comment above).
+      const copyErased = deleted || (hadCopy && stillSignedIn)
+      if (!copyErased) {
+        // Nothing was erased for the plugin: the account is still fully here, so
+        // the row stays and the delete is reported as not confirmed.
+        pushLog('error', t('row.poolRowDeleteError', { accountName: account.accountName, message: t('row.poolRowDeleteFailed') }))
         setNow(Date.now())
+        await onRefresh?.()
         return
       }
-      if (body?.deleted !== true) throw new Error(t('row.poolRowDeleteFailed'))
       // Drop the plugin's own membership preference for this account so a stale
       // `memberAccountIds` entry cannot resurrect it (single-writer rule).
       const wasMember = (saved.memberAccountIds ?? []).includes(account.accountId)
@@ -624,25 +644,37 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
       // next read. Logging "deleted" (or the sign-out hint) here would announce a
       // state the next poll immediately contradicts.
       if (!saveFailed) {
-        if (body.stillSignedIn === true) {
-          // A partial outcome: something still carries the account (an older Host
-          // that never touches the app login, or a rewrite that did not verify).
-          // Say which case rather than claiming a deletion that did not stick.
-          // `hadCopy === false` means the account lives ONLY in the Trae app.
-          const hadCopy = body.hadCopy !== false
-          setDeleteHint({ kind: 'still-signed-in', accountId: account.accountId, accountName: account.accountName, hadCopy })
-          pushLog('warn', t(hadCopy ? 'row.poolRowDeleteStillSigned' : 'row.poolRowDeleteNoCopy', { accountName: account.accountName }))
+        if (deleted) {
+          if (stillSignedIn) {
+            // A partial outcome: something still carries the account (an older Host
+            // that never touches the app login, or a rewrite that did not verify).
+            // Say which case rather than claiming a deletion that did not stick.
+            // `hadCopy === false` means the account lives ONLY in the Trae app.
+            setDeleteHint({ kind: 'still-signed-in', accountId: account.accountId, accountName: account.accountName, hadCopy })
+            pushLog('warn', t(hadCopy ? 'row.poolRowDeleteStillSigned' : 'row.poolRowDeleteNoCopy', { accountName: account.accountName }))
+          } else {
+            const signedOut = body?.signedOutApps ?? []
+            pushLog('ok', signedOut.length === 0
+              ? t('row.poolRowDeleted', { accountName: account.accountName })
+              : t('row.poolRowDeletedSignedOut', { accountName: account.accountName, apps: appLabels(signedOut) }))
+          }
+        } else if (blocked.length > 0) {
+          // A running Trae owns the file the app half would rewrite, so the
+          // app-side login survives: the plugin's copy is gone, the app's is not.
+          setDeleteHint({ kind: 'app-running', accountId: account.accountId, accountName: account.accountName, apps: blocked })
+          pushLog('warn', t('row.poolRowDeleteAppRunning', { accountName: account.accountName, apps: appLabels(blocked) }))
         } else {
-          const signedOut = body.signedOutApps ?? []
-          pushLog('ok', signedOut.length === 0
-            ? t('row.poolRowDeleted', { accountName: account.accountName })
-            : t('row.poolRowDeletedSignedOut', { accountName: account.accountName, apps: appLabels(signedOut) }))
+          // The app still holds the login (a rewrite that did not take). The row
+          // leaves the pool all the same; what is left on this machine is the
+          // app's login, so the card names it instead of claiming a clean delete.
+          setDeleteHint({ kind: 'removed-but-signed-in', accountId: account.accountId, accountName: account.accountName })
+          pushLog('warn', t('row.poolRowDeleteStillSigned', { accountName: account.accountName }))
         }
       }
       setNow(Date.now())
-      if (!saveFailed) await onRefresh?.()
-      // When the row itself vanished we cannot await a refresh that never comes;
-      // when it stayed (desktop login) the refresh repaints it with the hint.
+      // The Host answered, so the list is re-read. The delete left a tombstone
+      // behind, so the refresh cannot mirror the account back in.
+      await onRefresh?.()
     } catch (error: unknown) {
       pushLog('error', t('row.poolRowDeleteError', { accountName: account.accountName, message: error instanceof Error ? error.message : String(error) }))
     } finally {
@@ -921,6 +953,11 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               {t('row.poolDeleteAppRunning', { accountName: deleteHint.accountName, apps: appLabels(deleteHint.apps) })}
             </p>
           : null}
+        {deleteHint?.kind === 'removed-but-signed-in'
+          ? <p className="dsm-trae-pool-delete-hint" role="status">
+              {t('row.accountDeleteRemovedButStillSignedIn', { accountName: deleteHint.accountName })}
+            </p>
+          : null}
         {dirty ? <p className="dsm-trae-pool-unsaved" role="status">{t('row.poolUnsavedMembers')}</p> : null}
       </div>
 
@@ -941,31 +978,12 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
         <div className="dsm-trae-pool-head">
           <h3 className="dsm-trae-pool-title">{t('row.poolSettingsTitle')}</h3>
         </div>
-        {/* Reference text, folded. Three paragraphs used to sit here as a wall of
-            grey — where the copies live, when settings take effect, what Delete
-            does — and they pushed the two real controls below them off the first
-            screen. A <details> keeps them one click away without dressing them up
-            as controls; nothing was cut, the copy path included ("the plugin keeps
-            a real copy" is a claim, "these two ids live in this file right now" is
-            something the user can open with an editor). The path renders only when
-            the Host reports it, so an older Host says nothing rather than showing
-            a stale one. */}
-        <details
-          className="dsm-trae-pool-more"
-          open={moreRulesOpen}
-          onToggle={(event: SyntheticEvent<HTMLDetailsElement>) => setMoreRulesOpen(event.currentTarget.open)}
-        >
-          <summary className="dsm-trae-pool-more-summary">{t('row.poolMoreRulesTitle')}</summary>
-          <div className="dsm-trae-pool-more-body">
-            {pool.copies === undefined
-              ? null
-              : <p className="dsm-trae-pool-note" role="note">
-                  {t('row.poolCopyFile', { path: pool.copies.path, count: pool.copies.count })}
-                </p>}
-            <p className="dsm-trae-pool-note">{t('row.poolSettingsNote')}</p>
-            <p className="dsm-trae-pool-note">{t('row.poolDeleteHint')}</p>
-          </div>
-        </details>
+        {/* The reference text that used to live here — where the copies live, when
+            settings take effect, what Delete does — is gone on purpose: the card
+            says the same things where the user meets them (the delete hint names
+            the app to quit, the save button carries the "takes effect when you
+            save" note), and a folded block of grey prose was one more click
+            between the user and the two controls below. */}
         <div className="dsm-trae-pool-settings">
         {/* The 「启用账号池」 switch is NOT here any more: it is the page's mode
             selector and now stands directly under the title (see the mode bar).
@@ -1055,7 +1073,7 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
       <div className="dsm-trae-pool-save-row">
         <a
           className="dsm-trae-usage-cheer"
-          href="https://github.com/dingminhua/dsh-connect-trae"
+          href="https://github.com/zhaov2012/dsh-trae-connect"
           target="_blank"
           rel="noreferrer noopener"
         >

@@ -234,7 +234,7 @@ let tarballDir
 if (!skipNpm) {
   let publishedVersions = []
   try {
-    const { stdout } = await run('npm', ['view', 'dsh-connect-trae', 'versions', '--json'], { cwd: repo, maxBuffer: 32 * 1024 * 1024 })
+    const { stdout } = await run('npm', ['view', 'dsh-trae-connect', 'versions', '--json'], { cwd: repo, maxBuffer: 32 * 1024 * 1024 })
     publishedVersions = JSON.parse(stdout)
   } catch (error) {
     cannotStart([
@@ -261,7 +261,7 @@ if (!skipNpm) {
 
   let latest
   try {
-    const { stdout } = await run('npm', ['view', 'dsh-connect-trae', 'dist-tags.latest'], { cwd: repo })
+    const { stdout } = await run('npm', ['view', 'dsh-trae-connect', 'dist-tags.latest'], { cwd: repo })
     latest = stdout.trim()
   } catch {
     latest = ''
@@ -288,8 +288,8 @@ if (!skipNpm) {
 if (!skipNpm) {
   tarballDir = await mkdtemp(join(tmpdir(), 'trae-verify-'))
   try {
-    await run('npm', ['pack', `dsh-connect-trae@${version}`], { cwd: tarballDir, maxBuffer: 32 * 1024 * 1024 })
-    const tgz = `dsh-connect-trae-${version}.tgz`
+    await run('npm', ['pack', `dsh-trae-connect@${version}`], { cwd: tarballDir, maxBuffer: 32 * 1024 * 1024 })
+    const tgz = `dsh-trae-connect-${version}.tgz`
     // `tar -t` lists the archive; every entry is prefixed with `package/`.
     const { stdout: listing } = await run('tar', ['-tzf', tgz], { cwd: tarballDir, maxBuffer: 32 * 1024 * 1024 })
     for (const raw of listing.split('\n')) {
@@ -367,7 +367,7 @@ if (!skipNpm) {
 // THE REBUILD HAPPENS IN A THROWAWAY COPY, NEVER IN THE WORKING TREE.
 //
 // A profile that installs this bundle by SYMLINK (the normal developer setup:
-// `node_modules/dsh-connect-trae -> <this repo>`) makes the running DSH host
+// `node_modules/dsh-trae-connect -> <this repo>`) makes the running DSH host
 // serve THIS repository's `lib/` bytes. Rebuilding in place therefore rewrites
 // the client bundle under a live host, and the host re-imports it. On
 // 2026-10-24 that is not theoretical: `verify:release` rebuilt `lib/` while the

@@ -302,13 +302,18 @@ describe('the card splits into three sections', () => {
     await renderOpen()
     // The region row is a DIFFERENT tablist: these section tabs select a part
     // of one provider's card, never the provider itself.
-    const regions = Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-tabs [role="tab"]'))
-    expect(regions.map(button => button.textContent)).toHaveLength(3)
-    const regionBefore = regions.find(button => button.getAttribute('aria-selected') === 'true')?.textContent
+    //
+    // CN-ONLY: the row now holds exactly ONE tab. The assertion is inverted on
+    // purpose — a second tab here would mean a provider this build does not
+    // serve is still being offered, and the section tabs would have something
+    // to switch away from.
+    const regionTabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-tabs [role="tab"]'))
+    expect(regionTabs().map(button => button.textContent)).toEqual(['row.tabCn'])
+    const regionBefore = regionTabs().find(button => button.getAttribute('aria-selected') === 'true')?.textContent
+    expect(regionBefore).toBe('row.tabCn')
 
     fireEvent.click(tab('models'))
-    const regionAfter = Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-tabs [role="tab"]'))
-      .find(button => button.getAttribute('aria-selected') === 'true')?.textContent
+    const regionAfter = regionTabs().find(button => button.getAttribute('aria-selected') === 'true')?.textContent
     expect(regionAfter).toBe(regionBefore)
   })
 

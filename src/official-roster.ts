@@ -2,7 +2,7 @@ import type { TraeCredential } from './auth.ts'
 import type { TraeIdentity } from './identity.ts'
 import { TRAE_MODEL_DETAIL_FUNCTIONS, TRAE_MODEL_DETAIL_PATH, buildTraeModelDetailRequest } from './model-detail.ts'
 import { buildTraeCnHeaders, traeEndpoint } from './protocol.ts'
-import { assertSupportedRegion, REGION_GATEWAYS, TRAE_ENTERPRISE_HOST, regionOfCredential, type TraeRegion } from './region.ts'
+import { assertSupportedRegion, REGION_GATEWAYS, regionOfCredential, type TraeRegion } from './region.ts'
 
 /**
  * The IDE's own roster: what the Trae picker is WILLING TO SHOW, per function.
@@ -253,8 +253,6 @@ export interface TraeOfficialRosterOptions {
   fetchImpl?: typeof fetch
   /** Pins the host (tests, diagnostics). Defaults to the credential region's chat gateway. */
   baseUrl?: string
-  /** Pin the tenant pool's gateway, exactly like `TraeSoloUpstreamClient`. */
-  route?: 'solo' | 'enterprise'
   log?: (message: string, detail?: unknown) => void
   now?: () => number
 }
@@ -298,7 +296,7 @@ export class TraeOfficialRosterClient {
       // roster (the catalog keeps every row) — but it must not be asked for
       // one on a gateway that would answer 401 (issue #66).
       const region = assertSupportedRegion(regionOfCredential(credential))
-      const base = this.options.baseUrl ?? (this.options.route === 'enterprise' ? TRAE_ENTERPRISE_HOST : REGION_GATEWAYS[region].chat)
+      const base = this.options.baseUrl ?? REGION_GATEWAYS[region].chat
       const response = await this.fetchImpl(traeEndpoint(base, TRAE_MODEL_DETAIL_PATH), {
         method: 'POST',
         headers: buildTraeCnHeaders(credential, identity, { profile: 'model-detail' }),
@@ -313,7 +311,7 @@ export class TraeOfficialRosterClient {
       return roster
     } catch (error: unknown) {
       this.failedAt = now
-      this.options.log?.('dsh-connect-trae: IDE model roster unavailable, keeping every discovered row', {
+      this.options.log?.('dsh-trae-connect: IDE model roster unavailable, keeping every discovered row', {
         reason: error instanceof Error ? error.message : String(error),
       })
       return undefined

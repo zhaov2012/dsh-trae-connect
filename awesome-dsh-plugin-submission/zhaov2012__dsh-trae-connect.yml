@@ -1,5 +1,5 @@
-url: https://github.com/dingminhua/dsh-connect-trae
-name: dingminhua/dsh-connect-trae
+url: https://github.com/zhaov2012/dsh-trae-connect
+name: zhaov2012/dsh-trae-connect
 category: model
 description:
   en: Connects locally signed-in Trae CN models to DSH, supports DSH-executed tool calls, account switching, and Work/general credit visibility.

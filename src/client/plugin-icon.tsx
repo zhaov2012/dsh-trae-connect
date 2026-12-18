@@ -3,7 +3,7 @@ import type { CSSProperties, JSX } from 'react'
 import { TRAE_PLUGIN_ICON } from './icon.ts'
 
 export type IconStyle = 'claude' | 'original'
-const storageKey = 'dsh-connect-trae.icon-style'
+const storageKey = 'dsh-trae-connect.icon-style'
 const changeEvent = storageKey + '.changed'
 
 /**

@@ -93,6 +93,7 @@ function stubFetch(
   document: Record<string, unknown>,
   accountStatus?: Record<string, unknown> | ((accountId: string) => Record<string, unknown>),
   claimAnswer: { status?: number; body?: unknown } = {},
+  statusDelayMs = 0,
 ): { calls: { url: string; method: string; body?: string }[] } {
   const calls: { url: string; method: string; body?: string }[] = []
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -106,6 +107,13 @@ function stubFetch(
     if (url.startsWith(TRAE_ACCOUNT_STATUS_PATH)) {
       const asked = new URL(url, 'http://local').searchParams.get('accountId') ?? 'account-1'
       const answer = typeof accountStatus === 'function' ? accountStatus(asked) : accountStatus ?? { id: 'account-1' }
+      // The card needs TWO round trips to know a row's check-in state: the
+      // roster rides along with the usage document, but the shared-device gate
+      // only lands with the SELECTED account's status. The delay makes their
+      // ORDER deterministic instead of leaving it to the machine's load —
+      // which is how an assertion could pass on a quiet run and fail on a
+      // busy one.
+      if (statusDelayMs > 0) await new Promise(resolve => { setTimeout(resolve, statusDelayMs) })
       return new Response(JSON.stringify(answer), { status: 200 })
     }
     if (url.startsWith(TRAE_USAGE_PATH)) return new Response(JSON.stringify(document), { status: 200 })
@@ -175,7 +183,7 @@ describe('TraeUsageCard daily check-in', () => {
     await waitFor(() => { expect(calls.some(call => call.url === withTraeRegion(TRAE_CHECKIN_PATH, 'cn'))).toBe(true) })
     const claim = calls.find(call => call.url.startsWith(TRAE_CHECKIN_PATH))
     expect(claim?.method).toBe('POST')
-    expect(claim?.url).toBe('/plugins/dsh-connect-trae/checkin?region=cn')
+    expect(claim?.url).toBe('/plugins/dsh-trae-connect/checkin?region=cn')
     // The claim is FOR this row's account — the binding is never moved.
     expect(claim?.body).toContain('account-1')
   })
@@ -202,10 +210,18 @@ describe('TraeUsageCard daily check-in', () => {
       accountId => accountId === 'account-1'
         ? { id: accountId, checkin: { checkedIn: true, didCheckedIn: true, credits: 150, enabled: true } }
         : { id: accountId, checkin: { checkedIn: false, didCheckedIn: false, credits: 150, enabled: true } },
+      {},
+      60,
     )
     const { scope } = makeScope()
     await renderOpen(scope)
     await waitFor(() => { expect(screen.getByText('老二')).toBeTruthy() })
+    // The shared-device gate arrives with the SELECTED account's status — a
+    // SECOND round trip, not with the roster that the usage document carried.
+    // Asserting before it landed read 老二's row too early: the claim button
+    // was still on it, so the run passed on a quiet machine and failed on a
+    // busy one. Wait for the gate itself, then assert what it must have done.
+    await waitFor(() => { expect(within(accountRow('老二')).getByText('row.poolDeviceUsed')).toBeTruthy() })
     const spentRow = accountRow('老二')
     expect(within(spentRow).queryByRole('button', { name: /row\.checkin/ })).toBeNull()
     expect(within(spentRow).getByText('row.poolDeviceUsed')).toBeTruthy()

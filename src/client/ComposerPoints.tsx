@@ -57,7 +57,6 @@ import { createPortal } from 'react-dom'
 import { useAnchoredPosition, useDismissOnOutsidePointer } from './popover.ts'
 import {
   TRAE_ACCOUNT_CREDITS_PATH,
-  TRAE_ACCOUNT_STATUS_PATH,
   TRAE_USAGE_PATH,
   configuredAccountsOf,
   withTraeRegion,
@@ -66,8 +65,7 @@ import { COMPOSER_POINTS_CSS } from './styles.ts'
 import { formatDateTime } from './display.ts'
 import { expiryHeadlineKey, expiryNotice, expiryToneClass } from './expiry-ladder.ts'
 import type { ExpiryNotice } from './expiry-ladder.ts'
-import { planText } from './plan-text.ts'
-import type { TraeWebAccountCredit, TraeWebAccountState, TraeWebCreditExpiry, TraeWebPayStatus, TraeWebUsage } from '../status-paths.ts'
+import type { TraeWebAccountCredit, TraeWebCreditExpiry, TraeWebUsage } from '../status-paths.ts'
 import { refreshIntervalMsOf, withTraePoolAction } from '../status-paths.ts'
 import { resolveRequestUrl } from './request-url.ts'
 import { POOL_TEST_TIMEOUT_MS, applyTestLine, outcomeLabel, testLinesOf } from './pool-test.ts'
@@ -87,10 +85,10 @@ import type { TraeUsageCardInjected } from './TraeUsageCard.tsx'
  * ignored and appeared nowhere.
  */
 if (typeof document !== 'undefined') {
-  const cssId = 'dsh-connect-trae/composer-points.css'
+  const cssId = 'dsh-trae-connect/composer-points.css'
   if (!document.querySelector(`style[data-plugin-css="${cssId}"]`)) {
     const styleTag = document.createElement('style')
-    styleTag.dataset.plugin = 'dsh-connect-trae'
+    styleTag.dataset.plugin = 'dsh-trae-connect'
     styleTag.dataset.pluginCss = cssId
     styleTag.textContent = COMPOSER_POINTS_CSS
     document.head.appendChild(styleTag)
@@ -148,27 +146,16 @@ export interface ComposerPointsProps extends Partial<ComposerPointsInjected> {
 /**
  * Provider routes this readout serves, mapped to the region to read from.
  *
- * BOTH regions, but they do not show the same KIND of number, and that is the
- * data's doing rather than a preference:
- *
- *  - `cn` is credit-based, so the readout shows the account's general balance.
- *  - `ai` is subscription-based. The Host builds its usage document from
- *    `payStatus` and never sets `credits` on it (`webStatusFor` returns early
- *    for `region === 'ai'`), so there is no balance to show. What it does carry
- *    is the PLAN, so the readout names the plan (`Pro` / `Free`) instead.
- *
- * The international route was previously omitted entirely, which meant the
- * readout vanished while an international model was selected — the asymmetry a
- * user reported. Omitting it was the safer half of a real problem (a plan-shaped
- * document templated into a number slot renders a dash), but the fix is to
- * render what that side actually has, not to render nothing.
+ * ONE region: this build serves the domestic product only. The international
+ * route is intentionally absent, so a provider this plugin does not serve has
+ * no region to read from and the readout declines to render at all (see the
+ * `owned === undefined` guard) rather than showing a foreign balance.
  *
  * Mirrors `TRAE_PROVIDERS` on the host side; duplicated here because the client
  * bundle must not import the host entry.
  */
 export const TRAE_COMPOSER_PROVIDERS: Readonly<Record<string, TraeRegion>> = {
   'trae': 'cn',
-  'trae-global': 'ai',
 }
 
 /** The general credit balance out of one usage document, or undefined. */
@@ -270,16 +257,6 @@ export function ComposerPoints(props: ComposerPointsProps) {
 
   const [usage, setUsage] = useState<TraeWebUsage | undefined>(undefined)
   const [accountCredits, setAccountCredits] = useState<TraeWebAccountCredit[] | undefined>(undefined)
-  /**
-   * Per-account PLANS, international region only.
-   *
-   * The CN panel reads the credit route; that route is CN-shaped (it calls the
-   * credit snapshot, which the ai document does not carry), so the international
-   * panel reads the per-account STATUS route instead — the same one the card's
-   * roster uses, which answers `payStatus` for ai. Reads only while the panel is
-   * open, for the same reason the credit route does.
-   */
-  const [accountPlans, setAccountPlans] = useState<Record<string, TraeWebPayStatus | undefined> | undefined>(undefined)
   const [switchingId, setSwitchingId] = useState<string | undefined>(undefined)
   const [failed, setFailed] = useState(false)
   /**
@@ -314,19 +291,6 @@ export function ComposerPoints(props: ComposerPointsProps) {
   const [testFailed, setTestFailed] = useState<string | undefined>(undefined)
   const [testNote, setTestNote] = useState<string | undefined>(undefined)
   const testingRef = useRef(false)
-  /**
-   * The usage document, mirrored into a ref.
-   *
-   * `fetchAccountPlans` has to read the roster out of it, and reading it as a
-   * `useCallback` DEPENDENCY made that callback a new function on every poll
-   * (every `fetchUsage` stores a fresh object). The open/region effect calls
-   * the callback by identity, so a new identity re-ran it — which meant every
-   * five-minute poll silently re-read the per-account status of every account,
-   * the exact "read on OPEN, not on a cycle" cost the effect's own comment says
-   * it is avoiding. The ref keeps the callback stable while still reading the
-   * newest document.
-   */
-  const usageRef = useRef<TraeWebUsage | undefined>(undefined)
   const [lastRefresh, setLastRefresh] = useState<number | undefined>(undefined)
   const [open, setOpen] = useState(false)
   /**
@@ -406,7 +370,6 @@ export function ComposerPoints(props: ComposerPointsProps) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const value = await response.json() as TraeWebUsage
         if (!mounted.current || signal?.aborted === true) return
-        usageRef.current = value
         setUsage(value)
         setLastRefresh(Date.now())
         setFailed(false)
@@ -473,40 +436,6 @@ export function ComposerPoints(props: ComposerPointsProps) {
   }, [owned, fetchUsage, refreshIntervalMs])
 
   /**
-   * Every account's PLAN, one status read per account — ai only.
-   *
-   * Costs one upstream call per account, paid only while the panel is open (the
-   * same rule the credit route follows). A failed read leaves that account's plan
-   * undefined, which the row renders as a dash: the row still switches accounts,
-   * which is the panel's primary job.
-   */
-  const fetchAccountPlans = useCallback(async (signal?: AbortSignal): Promise<void> => {
-    if (activeRegion !== 'ai') return
-    // Through the ref, not the state variable: see `usageRef` for why depending
-    // on the object here turned this into a per-poll read.
-    const document = usageRef.current
-    const roster = document?.status === 'signed-in'
-      ? document.accounts.filter(account => account.region === 'ai')
-      : []
-    if (roster.length === 0) { setAccountPlans({}); return }
-    const entries = await Promise.all(roster.map(async account => {
-      try {
-        const response = await fetch(
-          resolveRequestUrl(`${withTraeRegion(TRAE_ACCOUNT_STATUS_PATH, 'ai')}&accountId=${encodeURIComponent(account.id)}`),
-          { headers: { accept: 'application/json' }, credentials: 'same-origin', ...signal === undefined ? {} : { signal } },
-        )
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const state = await response.json() as TraeWebAccountState
-        return [account.id, state.payStatus] as const
-      } catch {
-        return [account.id, undefined] as const
-      }
-    }))
-    if (!mounted.current || signal?.aborted === true) return
-    setAccountPlans(Object.fromEntries(entries))
-  }, [activeRegion])
-
-  /**
    * Per-account figures are read on OPEN, not on the 5-minute cycle.
    *
    * The USAGE DOCUMENT is read again here too, and that is the fix for the
@@ -525,10 +454,9 @@ export function ComposerPoints(props: ComposerPointsProps) {
     if (!open || activeRegion === undefined) return undefined
     const controller = new AbortController()
     void fetchUsage(controller.signal)
-    if (activeRegion === 'ai') void fetchAccountPlans(controller.signal)
-    else void fetchAccountCredits(controller.signal)
+    void fetchAccountCredits(controller.signal)
     return () => { controller.abort() }
-  }, [open, activeRegion, fetchUsage, fetchAccountCredits, fetchAccountPlans])
+  }, [open, activeRegion, fetchUsage, fetchAccountCredits])
 
   // Escape closes the panel, matching the neighbouring popovers.
   useEffect(() => {
@@ -566,8 +494,7 @@ export function ComposerPoints(props: ComposerPointsProps) {
         throw new Error('the Host did not persist the switch')
       }
       await fetchUsage()
-      if (activeRegion === 'ai') await fetchAccountPlans()
-      else await fetchAccountCredits()
+      await fetchAccountCredits()
     } catch {
       if (mounted.current) setFailed(true)
     } finally {
@@ -711,23 +638,10 @@ export function ComposerPoints(props: ComposerPointsProps) {
   const signedIn = usage?.status === 'signed-in' ? usage : undefined
   const signedOut = usage !== undefined && usage.status === 'signed-out'
   const general = signedIn === undefined ? undefined : generalCreditsOf(signedIn)
-  /**
-   * What the readout shows after the separator.
-   *
-   * Region-dependent because the two sides answer different questions: CN has a
-   * spendable balance, ai has a plan. Reading the credit field on an ai document
-   * would always be `undefined` and print the dash this change exists to remove.
-   */
-  const valueText = activeRegion === 'ai'
-    ? (signedIn?.payStatus === undefined
-        ? '—'
-        : planText(signedIn.payStatus, t))
-    : general === undefined ? '—' : formatCredits(general)
-  /**
-   * The label before the separator. Per REGION, not one hardcoded 'Trae CN':
-   * the international readout sat next to the wrong product name otherwise.
-   */
-  const label = activeRegion === 'ai' ? t('composer.pointsGlobal') : t('composer.points')
+  /** What the readout shows after the separator: the spendable balance. */
+  const valueText = general === undefined ? '—' : formatCredits(general)
+  /** The label before the separator. */
+  const label = t('composer.points')
 
   /**
    * The table's rows: every account in this region, with its general balance.
@@ -768,24 +682,16 @@ export function ComposerPoints(props: ComposerPointsProps) {
   /**
    * The panel's rows.
    *
-   * On ai the credit route is never read (it is CN-shaped), so the roster comes
-   * from the usage document alone — which already lists every account in the
-   * region with its selection, and is exactly what the panel needs to offer the
-   * switch. On cn the credit route's answer is authoritative because it carries
-   * the figures.
+   * The credit route's answer is authoritative because it carries the figures;
+   * the usage document is the fallback for the roster before it lands (or if
+   * it fails), so the switches are reachable immediately.
    */
-  const sourceRows: TraeWebAccountCredit[] = activeRegion === 'ai'
-    ? (signedIn === undefined
-        ? []
-        : signedIn.accounts
-          .filter(account => account.region === 'ai')
-          .map(account => ({ id: account.id, accountName: account.accountName, selected: account.selected })))
-    : accountCredits
-      ?? (signedIn === undefined
-        ? []
-        : signedIn.accounts
-          .filter(account => account.region === activeRegion)
-          .map(account => ({ id: account.id, accountName: account.accountName, selected: account.selected })))
+  const sourceRows: TraeWebAccountCredit[] = accountCredits
+    ?? (signedIn === undefined
+      ? []
+      : signedIn.accounts
+        .filter(account => account.region === activeRegion)
+        .map(account => ({ id: account.id, accountName: account.accountName, selected: account.selected })))
   const rows: TraeWebAccountCredit[] = sourceRows.map(row => {
     /**
      * ONE account, ONE number, ONE read (issue #95).
@@ -848,11 +754,11 @@ export function ComposerPoints(props: ComposerPointsProps) {
           className="dsm-trae-composer-panel"
           style={position ?? { visibility: 'hidden', left: 0, top: 0 }}
           role="dialog"
-          aria-label={activeRegion === 'ai' ? t('composer.panelTitleGlobal') : t('composer.panelTitle')}
+          aria-label={t('composer.panelTitle')}
         >
           <div className="dsm-trae-composer-panel-head">
             <span className="dsm-trae-composer-panel-title">
-              {activeRegion === 'ai' ? t('composer.panelTitleGlobal') : t('composer.panelTitle')}
+              {t('composer.panelTitle')}
             </span>
             {/* SETTINGS, not refresh (the owner's m01198), styled as the sibling
                 `dsh-connect-workbuddy` styles its own — the same pill so the two
@@ -1011,12 +917,8 @@ export function ComposerPoints(props: ComposerPointsProps) {
                   <thead>
                     <tr>
                       <th scope="col">{t('composer.account')}</th>
-                      {/* On ai the figure in this column is the PLAN, not a
-                          balance: the international document has no `credits`
-                          at all. A header reading 「通用积分」 above the word
-                          `Pro` would name the wrong quantity. */}
                       <th scope="col" className="dsm-trae-composer-panel-num">
-                        {activeRegion === 'ai' ? t('composer.plan') : t('composer.generalCredits')}
+                        {t('composer.generalCredits')}
                       </th>
                     </tr>
                   </thead>
@@ -1052,18 +954,7 @@ export function ComposerPoints(props: ComposerPointsProps) {
                               </button>}
                           </th>
                           <td className="dsm-trae-composer-panel-num">
-                            {activeRegion === 'ai'
-                              ? (() => {
-                                  // The CURRENT row's plan is the DOCUMENT's plan —
-                                  // the same rule the credit side follows: the
-                                  // number beside the trigger must be the one the
-                                  // document carries, not a second read of it.
-                                  const payStatus = row.id === currentId && signedIn?.payStatus !== undefined
-                                    ? signedIn.payStatus
-                                    : accountPlans?.[row.id]
-                                  return payStatus === undefined ? '—' : planText(payStatus, t)
-                                })()
-                              : row.generalAvailable === undefined ? '—' : formatCredits(row.generalAvailable)}
+                            {row.generalAvailable === undefined ? '—' : formatCredits(row.generalAvailable)}
                           </td>
                         </tr>
                       )

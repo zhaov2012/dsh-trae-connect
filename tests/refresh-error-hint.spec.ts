@@ -7,7 +7,7 @@
  * pointless — the fix is to re-bind the plugin to the NEW account in the
  * account list. A one-remedy hint sent the reporter into a re-login loop.
  *
- * @module dsh-connect-trae/tests/refresh-error-hint
+ * @module dsh-trae-connect/tests/refresh-error-hint
  */
 import { describe, expect, it } from 'vitest'
 import { TraeCredentialStore } from '../src/auth.ts'

@@ -9,7 +9,7 @@ import { checkinDay } from './auto-checkin.ts'
  * Follows the `dsh-workbuddy-connect` status-route pattern so the plugin card
  * stays consistent with that project's external presentation.
  *
- * @module dsh-connect-trae/web-status
+ * @module dsh-trae-connect/web-status
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -21,7 +21,7 @@ import type { TraeUsageClient } from './usage.ts'
 import type { TraeRawDiagnostic } from './raw-diagnostic.ts'
 import type { TraeWebQuarantine, TraeWebUnsupportedRegion } from './status-paths.ts'
 import { httpFailureOf } from './failure.ts'
-import { regionOfPanel, TraeUnsupportedRegionError, type TraePanel, type TraeRegion } from './region.ts'
+import { regionOfPanel, TraeUnsupportedRegionError, type TraePanel, type TraeRegion, type TraeServiceRegion } from './region.ts'
 import { effectiveMembersOf, outcomeOfVerdict, resolveTargetModel, rankPool, type TraePoolAccount, type TraePoolMember } from './account-pool.ts'
 import type { TraePoolCheckinRow, TraePoolTestRow } from './account-pool-run.ts'
 import {
@@ -40,11 +40,13 @@ import {
   TRAE_REGION_PARAM,
   TRAE_TRANSFER_PATH,
   TRAE_USAGE_PATH,
+  TRAE_WEB_LOGIN_PATH,
   fastDetailOf,
   transferActionOf,
 } from './status-paths.ts'
 import { mergeTransferRecords, parseTransferFile, previewTransferFile, traeTransferRecordOf } from './transfer.ts'
 import type { TraeTransferRecord } from './transfer.ts'
+import type { TraeWebLoginManager } from './web-login.ts'
 import type { TraePoolPreferences, TraeWebAccount, TraeWebAccountCredit, TraeWebAccountState, TraeWebCheckin, TraeWebCreditAlternative, TraeWebCreditExpiry, TraeWebCredits, TraeWebExpiringCredits, TraeWebPool, TraeWebPoolAccount, TraeWebPoolOutcome, TraeWebUsage, TraeWebPayStatus, TraePoolCheckinRowView, TraePoolTestRowView } from './status-paths.ts'
 import type { TraeCheckinClaim, TraeCheckinStatus } from './usage.ts'
 import { PLUGIN_VERSION } from './version.ts'
@@ -148,6 +150,14 @@ export interface TraeUsageRouteOptions {
   probeModels?(panel: TraePanel, ids: readonly string[]): Promise<{ results: { id: string; verdict: string; detail: string }[]; skipped?: string[] }>
   /** Raw-Chat capability state of the requested panel. */
   rawDiagnostic?(panel: TraePanel): TraeRawDiagnostic
+  /**
+   * The browser login of the requested panel, when the panel has one.
+   *
+   * Optional on purpose: only the CN consumer panel offers a browser login (the
+   * flow signs in a personal Trae CN account), so an absent answer means the
+   * route refuses instead of pretending to start a login it cannot finish.
+   */
+  webLogin?(panel: TraePanel): TraeWebLoginManager | undefined
   /**
    * The account pool's host side, when the panel can run one. Optional on
    * purpose: the pool is an add-on to the status document, and a harness without
@@ -403,6 +413,42 @@ async function readTransferBody(req: IncomingMessage): Promise<Record<string, un
 }
 
 /**
+ * Read a browser-login body.
+ *
+ * Small: it carries a pasted URL and a flag. The ceiling is the same 64KB the
+ * other small readers use, so a malformed request cannot make the Host buffer
+ * without limit.
+ */
+async function readWebLoginBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer
+    size += buffer.byteLength
+    if (size > 64 * 1024) throw new Error('request body too large')
+    chunks.push(buffer)
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim()
+  if (text === '') return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text) as unknown
+  } catch {
+    throw new Error('invalid JSON body')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('body must be a JSON object')
+  return parsed as Record<string, unknown>
+}
+
+/** One string field of a body, when it is a string and not blank. */
+function stringField(body: Record<string, unknown>, key: string): string | undefined {
+  const value = body[key]
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  return text === '' ? undefined : text
+}
+
+/**
  * One hostname spelling: lowercased, IPv6 brackets dropped.
  *
  * `new URL('http://[::1]:3080').hostname` is the string `[::1]`, while a socket's
@@ -650,15 +696,10 @@ export async function traeWebUsage(
   /**
    * Accounts this panel may actually bill.
    *
-   * Filtered ONCE, at the source, because this list is spliced into every
-   * response shape below (`signed-out`, `signed-in`, the credits route). The
-   * enterprise pool can only bill a tenant account, and the tenant gateway does
-   * not make that obvious: it answers a personal token's DIRECTORY read in
-   * full and only refuses its chat (`4019`). Listing a personal account there
-   * would offer a binding that cannot work.
+   * Read ONCE, at the source, because this list is spliced into every
+   * response shape below (`signed-out`, `signed-in`, the credits route).
    */
-  const accounts = (await store.accounts())
-    .filter(account => panel !== 'enterprise' || account.enterprise)
+  const accounts = await store.accounts()
   /**
    * Copies that were found unreadable and moved aside (4.4.6+).
    *
@@ -689,7 +730,10 @@ export async function traeWebUsage(
   const firstUnsupported = unsupported[0]
   const unsupportedRegion: TraeWebUnsupportedRegion | undefined = firstUnsupported === undefined
     ? undefined
-    : { region: firstUnsupported.region, accounts: unsupported.map(item => item.accountName) }
+    : {
+      region: firstUnsupported.region,
+      accounts: unsupported.map(item => item.accountName),
+    } as TraeWebUnsupportedRegion
   // This preference belongs to the CHECK-IN rows, not to the bound account.
   // Read it before the signed-out branch: an expired binding must not make the
   // card forget that every row has its own device id (issue #114). A broken pool
@@ -838,43 +882,9 @@ export async function traeWebUsage(
       status: 'signed-in',
       ...account,
       ...poolSection,
-      // A CONSTANT, not a measurement: this panel has no reachable credit figure
-      // by design, so saying so costs no upstream read and must not be withheld
-      // from the first paint (the card explains where the real number lives).
-      ...panel === 'enterprise' ? { creditsUnavailable: 'enterprise' as const } : {},
     }
   }
   const client = deps.client(panel)
-  if (regionOfPanel(panel) === 'ai') {
-    // The international panel is subscription-based: read its pay status
-    // instead of the CN Work-credit packs. A failure degrades to
-    // payStatusError, exactly like creditsError on the CN side.
-    try {
-      const payStatus = await client.payStatus()
-      return { status: 'signed-in', ...account, ...poolSection, payStatus }
-    } catch (error: unknown) {
-      return { status: 'signed-in', ...account, ...poolSection, payStatusError: safeMessage(error) }
-    }
-  }
-  /**
-   * The enterprise panel shows NO credit figure, deliberately.
-   *
-   * `client.snapshot()` reads the CONSUMER packs, and that is the personal
-   * balance — not what a tenant turn spends. There is no enterprise counterpart
-   * to read: every tenant quota endpoint answers 404 (probed 2026-10-17), and
-   * the tenant console at console.enterprise.trae.cn is the only place the
-   * enterprise balance exists. Showing the personal number under an enterprise
-   * heading would be actively misleading, so the panel reports the absence
-   * explicitly and the card explains where the real figure lives.
-   */
-  if (panel === 'enterprise') {
-    return {
-      status: 'signed-in',
-      ...account,
-      ...poolSection,
-      creditsUnavailable: 'enterprise',
-    }
-  }
   // Credits and check-in are independent reads, so they settle independently:
   // a broken check-in endpoint still leaves the credit panel usable, and vice
   // versa. Each failure degrades to its own error field rather than taking the
@@ -925,7 +935,6 @@ async function creditAlternatives(
   if (deps.creditsOfAccount === undefined) return undefined
   const candidates = accounts
     .filter(account => !account.selected && account.region === regionOfPanel(panel))
-    .filter(account => panel !== 'enterprise' || account.enterprise)
     .slice(0, TRAE_CREDIT_ALTERNATIVE_LIMIT)
   if (candidates.length === 0) return undefined
   const found = await Promise.all(candidates.map(async account => {
@@ -1227,10 +1236,6 @@ export async function traeAccountCredits(
 ): Promise<TraeWebAccountCredit[]> {
   const accounts = (await deps.store(panel).accounts())
     .filter(account => account.region === regionOfPanel(panel))
-    // A personal account cannot bill the tenant pool: the tenant gateway even
-    // hands it a full directory, and only the first chat reveals that it will
-    // answer `4019`. Listing it here would be an invitation to a dead end.
-    .filter(account => panel !== 'enterprise' || account.enterprise)
   if (accounts.length === 0) return []
   return Promise.all(accounts.map(async account => {
     let generalAvailable: number | undefined
@@ -1370,10 +1375,7 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
         const panel = requestRegion(req, res)
         if (panel === undefined) return
         try {
-          // Same tenant gate as the status document: a personal account in the
-          // enterprise tab could only ever answer `4019`.
-          const accounts = (await deps.store(panel).accounts())
-            .filter(account => panel !== 'enterprise' || account.enterprise)
+          const accounts = await deps.store(panel).accounts()
           json(res, 200, { accounts })
         } catch (error: unknown) {
           json(res, 500, { error: safeMessage(error) })
@@ -1530,14 +1532,6 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
         if (!loopbackOrigin(req)) return json(res, 403, { error: 'origin-not-trusted' })
         const panel = requestRegion(req, res)
         if (panel === undefined) return
-        // Judged by CREDENTIAL REGION: the enterprise panel is a CN pool and has
-        // the same check-in endpoint as the domestic one.
-        if (regionOfPanel(panel) !== 'cn') {
-          // The `/trae/api/v2/ug/*` family does not exist on the ai gateways
-          // (404, probed 2026-09-24); answering 404 here states that plainly
-          // instead of surfacing an upstream HTML 404 as a network fault.
-          return json(res, 404, { error: 'check-in is not available for the international region' })
-        }
         try {
           // The route now claims FOR a named account (the row's button), so the
           // accountId travels in the body instead of always targeting the bound
@@ -1783,8 +1777,67 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
         res.end()
       },
     })
+    /**
+     * The browser login — the way in for a machine that has no Trae app.
+     *
+     * POST starts an attempt and answers with the URL the browser has to open;
+     * GET reads the attempt's state (the card polls it while the user signs
+     * in); POST with `action=cancel` gives up on it.
+     *
+     * Two bodies carry the extra moves: `{ open: false }` starts an attempt
+     * WITHOUT opening a browser (a headless box, an SSH session), and
+     * `{ action: 'callback', sessionId, callbackUrl }` completes an attempt
+     * from a redirect URL the user pasted back — the way in when the browser
+     * is on another machine, or when the loopback port could not be bound.
+     *
+     * The route never carries a token: the browser half learns only that a
+     * login happened and which account it was for. The credential itself stays
+     * in the Host's store, exactly like every other sign-in path.
+     */
+    const disposeWebLogin = ctx.webServer.register({
+      kind: 'exact',
+      path: TRAE_WEB_LOGIN_PATH,
+      handler: async (req: IncomingMessage, res: ServerResponse) => {
+        if (!loopbackOrigin(req)) return json(res, 403, { error: 'origin-not-trusted' })
+        const panel = requestRegion(req, res)
+        if (panel === undefined) return
+        const manager = deps.webLogin?.(panel)
+        if (manager === undefined) {
+          return json(res, 409, { error: 'browser login is not available for this panel' })
+        }
+        const params = new URL(req.url ?? '/', 'http://localhost').searchParams
+        try {
+          if (req.method === 'GET') {
+            const sessionId = params.get('sessionId') ?? ''
+            const status = manager.status(sessionId)
+            if (status === undefined) return json(res, 404, { error: 'unknown login attempt' })
+            return json(res, 200, status)
+          }
+          if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+          const body = await readWebLoginBody(req)
+          const action = stringField(body, 'action') ?? params.get('action') ?? ''
+          const sessionId = stringField(body, 'sessionId') ?? params.get('sessionId') ?? ''
+          if (action === 'cancel') {
+            const cancelled = manager.cancel(sessionId)
+            if (!cancelled) return json(res, 404, { error: 'unknown login attempt' })
+            return json(res, 200, { cancelled: true })
+          }
+          if (action === 'callback') {
+            const callbackUrl = stringField(body, 'callbackUrl') ?? ''
+            if (callbackUrl === '') return json(res, 400, { error: 'the callback URL is missing' })
+            const status = await manager.submitCallback(sessionId, callbackUrl)
+            if (status === undefined) return json(res, 404, { error: 'unknown login attempt' })
+            return json(res, 200, status)
+          }
+          json(res, 200, await manager.start({ open: body['open'] !== false }))
+        } catch (error: unknown) {
+          failJson(res, error)
+        }
+      },
+    })
     return () => {
       disposePool()
+      disposeWebLogin()
       disposeCheckin()
       disposeRefresh()
       disposeTransfer()
@@ -1794,5 +1847,5 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
       disposeAccountStatus()
       disposeUsage()
     }
-  }, 'dsh-connect-trae: Web usage route')
+  }, 'dsh-trae-connect: Web usage route')
 }

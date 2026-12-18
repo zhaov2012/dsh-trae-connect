@@ -17,7 +17,7 @@
  * next to a row still showing `签到 +100`. The account could have claimed; the
  * button just refused to offer it.
  *
- * @module dsh-connect-trae/client/checkin-gate
+ * @module dsh-trae-connect/client/checkin-gate
  */
 
 export interface DeviceSpentInput {

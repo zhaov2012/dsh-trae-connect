@@ -9,7 +9,7 @@
  * account table and a grey one in the header would be told two things about one
  * account. There is exactly one implementation of each.
  *
- * @module dsh-connect-trae/client/display
+ * @module dsh-trae-connect/client/display
  */
 
 import type { TraeWebUsage } from '../status-paths.ts'

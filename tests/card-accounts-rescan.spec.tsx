@@ -16,6 +16,11 @@
  * as in use is the account the settings document RECORDS. Showing one and
  * saving nothing is the bug, and it is invisible in a screenshot — which is why
  * it needs a test rather than a review.
+ *
+ * CN-ONLY: this fork publishes one panel (`TRAE_PANELS === ['cn']`), so there is
+ * one tab and one bucket to write. The cross-region merge case below survives as
+ * an UPGRADE case: a document written by 4.19.x still carries `accounts.ai`, and
+ * the merge must carry that key through rather than dropping it on first press.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -58,17 +63,17 @@ function makeScope(initial: Record<string, unknown> = {}, writable = true) {
 }
 
 const ACCOUNTS = [
-  { id: 'account-1', accountName: 'demo-user', edition: 'sg', region: 'ai', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
+  { id: 'account-1', accountName: 'demo-user', edition: 'cn', region: 'cn', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
 ]
 
-/** A signed-in document for the international region. */
-function aiDocument(overrides: Record<string, unknown> = {}) {
+/** A signed-in document for the domestic (CN) service. */
+function cnDocument(overrides: Record<string, unknown> = {}) {
   return {
     status: 'signed-in',
     accountId: 'account-1',
     accountName: 'demo-user',
     tokenExpiresAtMs: Date.now() + 3_600_000,
-    region: 'ai',
+    region: 'cn',
     enabled: true,
     accounts: ACCOUNTS,
     models: [],
@@ -87,7 +92,7 @@ function aiDocument(overrides: Record<string, unknown> = {}) {
  */
 function stubFetch(
   accounts: { id: string; accountName?: string; selected: boolean }[],
-  document: Record<string, unknown> = aiDocument(),
+  document: Record<string, unknown> = cnDocument(),
 ): { calls: { url: string; method: string }[] } {
   const calls: { url: string; method: string }[] = []
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -101,11 +106,10 @@ function stubFetch(
   return { calls }
 }
 
-/** Render the card on the international tab and wait for the account table. */
-async function renderAi(scope: unknown): Promise<void> {
+/** Render the card, expand it, and wait for the account table. */
+async function renderCard(scope: unknown): Promise<void> {
   render(<TraeUsageCard t={t} settingsScope={scope as never} />)
   fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-  fireEvent.click(screen.getByRole('tab', { name: /row\.tabAi/ }))
   await waitFor(() => { expect(screen.getByText('demo-user')).toBeTruthy() })
 }
 
@@ -122,38 +126,38 @@ describe('the refresh-accounts press persists what it displays', () => {
     // as "already bound" and wrote nothing.
     const holder = makeScope({})
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: true }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     expect(holder.writes).toEqual([])
     fireEvent.click(refreshButton())
 
     await waitFor(() => { expect(holder.writes).toHaveLength(1) })
-    expect(holder.writes[0]).toEqual({ field: 'accounts', value: { ai: 'account-1' } })
+    expect(holder.writes[0]).toEqual({ field: 'accounts', value: { cn: 'account-1' } })
     // ...and it is on disk, not just in the write log.
-    expect((holder.snapshot() as { accounts?: { ai?: string } }).accounts?.ai).toBe('account-1')
+    expect((holder.snapshot() as { accounts?: { cn?: string } }).accounts?.cn).toBe('account-1')
   })
 
-  it('carries the OTHER region\'s binding through the write', async () => {
-    // Both regions run at once (issue #11). A refresh of the international tab
-    // must never drop the CN pick, or refreshing one side silently unbinds the
-    // other. This is the same merge rule every other card write follows.
-    const holder = makeScope({ accounts: { cn: 'cn-account-9' } })
+  it('carries a LEGACY foreign binding through the write instead of dropping it', async () => {
+    // An upgrade from 4.19.x leaves `accounts.ai` in the document. The merge
+    // must not silently delete a key it does not understand: the write is
+    // `{ ...configured, cn: id }`, and every other key rides along untouched.
+    const holder = makeScope({ accounts: { ai: 'legacy-account-9' } })
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: true }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     fireEvent.click(refreshButton())
     await waitFor(() => { expect(holder.writes).toHaveLength(1) })
-    expect(holder.writes[0]?.value).toEqual({ cn: 'cn-account-9', ai: 'account-1' })
+    expect(holder.writes[0]?.value).toEqual({ ai: 'legacy-account-9', cn: 'account-1' })
   })
 
   it('does not rewrite the document when the account is already the saved binding', async () => {
     // One press must not churn the settings document for nothing: an
     // unconditional write here would fire a `loader/volatile-update`, re-run
-    // `applySelection`, and rebuild both stores on every click of a button that
+    // `applySelection`, and rebuild the store on every click of a button that
     // changed nothing.
-    const holder = makeScope({ accounts: { ai: 'account-1' } })
+    const holder = makeScope({ accounts: { cn: 'account-1' } })
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: true }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     fireEvent.click(refreshButton())
     await waitFor(() => { expect(screen.getByText(/row\.accountsRefreshed/)).toBeTruthy() })
@@ -164,13 +168,13 @@ describe('the refresh-accounts press persists what it displays', () => {
     // No `selected: true` anywhere: the store gave no verdict this time. The
     // press still binds what it found — an account it can see is closer to the
     // truth than an id it cannot — but it must MERGE, never replace the map.
-    const holder = makeScope({ accounts: { ai: 'account-7' } })
+    const holder = makeScope({ accounts: { cn: 'account-7' } })
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: false }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     fireEvent.click(refreshButton())
     await waitFor(() => { expect(holder.writes).toHaveLength(1) })
-    expect(holder.writes[0]?.value).toEqual({ ai: 'account-1' })
+    expect(holder.writes[0]?.value).toEqual({ cn: 'account-1' })
   })
 
   it('writes nothing on a read-only scope, and still reports what it found', async () => {
@@ -178,7 +182,7 @@ describe('the refresh-accounts press persists what it displays', () => {
     // save it could not perform.
     const holder = makeScope({}, false)
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: true }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     fireEvent.click(refreshButton())
     await waitFor(() => { expect(screen.getByText(/row\.accountsRefreshed/)).toBeTruthy() })
@@ -193,7 +197,7 @@ describe('the refresh-accounts press persists what it displays', () => {
     // old wording collapsed into the same sentence.
     const holder = makeScope({})
     stubFetch([{ id: 'account-1', accountName: 'demo-user', selected: true }])
-    await renderAi(holder.scope)
+    await renderCard(holder.scope)
 
     fireEvent.click(refreshButton())
     await waitFor(() => { expect(holder.writes).toHaveLength(1) })

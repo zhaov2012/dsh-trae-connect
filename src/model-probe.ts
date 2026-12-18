@@ -95,7 +95,7 @@ const CODE_VERDICTS: Readonly<Record<number, TraeProbeVerdict>> = {
 function assertCodesAreDistinct(table: Readonly<Record<number, TraeProbeVerdict>>): void {
   const codes = Object.keys(table)
   if (new Set(codes).size !== codes.length) {
-    throw new Error('dsh-connect-trae: a Trae probe code maps to more than one verdict')
+    throw new Error('dsh-trae-connect: a Trae probe code maps to more than one verdict')
   }
 }
 

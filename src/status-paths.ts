@@ -8,18 +8,18 @@ import type { TraeActivityDiscount } from './promo.ts'
 import { TRAE_PANELS, type TraePanel, type TraeRegion } from './region.ts'
 
 /** Plugin-owned usage endpoint consumed by its browser half. */
-export const TRAE_USAGE_PATH = '/plugins/dsh-connect-trae/usage'
+export const TRAE_USAGE_PATH = '/plugins/dsh-trae-connect/usage'
 /** Plugin-owned live model refresh endpoint. */
-export const TRAE_MODELS_REFRESH_PATH = '/plugins/dsh-connect-trae/models/refresh'
+export const TRAE_MODELS_REFRESH_PATH = '/plugins/dsh-trae-connect/models/refresh'
 /**
  * Plugin-owned availability probe: POST the model ids to test, get one verdict
  * per model. Unlike every read-only sibling this route SPENDS quota — a real
  * (minimal) chat call per model — so it is user-initiated only, and the card
  * labels the button as consuming a small amount.
  */
-export const TRAE_MODELS_TEST_PATH = '/plugins/dsh-connect-trae/models/test'
+export const TRAE_MODELS_TEST_PATH = '/plugins/dsh-trae-connect/models/test'
 /** Plugin-owned local account rescan endpoint. */
-export const TRAE_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-connect-trae/accounts/refresh'
+export const TRAE_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-trae-connect/accounts/refresh'
 
 /**
  * General balance of EVERY account in a region, for the composer panel's table.
@@ -31,7 +31,7 @@ export const TRAE_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-connect-trae/accounts/re
  * zero. This one is paid when the panel is actually opened, which is the only
  * place the table is shown.
  */
-export const TRAE_ACCOUNT_CREDITS_PATH = '/plugins/dsh-connect-trae/account-credits'
+export const TRAE_ACCOUNT_CREDITS_PATH = '/plugins/dsh-trae-connect/account-credits'
 /**
  * Per-account status (check-in / credits / subscription) for the account table.
  *
@@ -40,14 +40,24 @@ export const TRAE_ACCOUNT_CREDITS_PATH = '/plugins/dsh-connect-trae/account-cred
  * POST with the accountId in the body: one upstream read per account, paid
  * only when the table is actually shown.
  */
-export const TRAE_ACCOUNT_STATUS_PATH = '/plugins/dsh-connect-trae/account-status'
+export const TRAE_ACCOUNT_STATUS_PATH = '/plugins/dsh-trae-connect/account-status'
 /**
  * Plugin-owned daily check-in claim endpoint. POST, loopback-only, and the only
  * route in this plugin that changes upstream account state. The accountId in
  * the body names WHICH account to claim for, so the button can sit in each
  * account row.
  */
-export const TRAE_CHECKIN_PATH = '/plugins/dsh-connect-trae/checkin'
+export const TRAE_CHECKIN_PATH = '/plugins/dsh-trae-connect/checkin'
+/**
+ * Plugin-owned browser-login endpoint — the way in for a machine that has no
+ * Trae desktop app.
+ *
+ * One path, three answers, because the browser half polls a login it started:
+ * POST starts an attempt (the body may carry `open=0` to keep the browser
+ * closed and let the user paste the callback by hand), GET with a `sessionId`
+ * reads the attempt's state, and POST with `action=cancel` gives up on it.
+ */
+export const TRAE_WEB_LOGIN_PATH = '/plugins/dsh-trae-connect/web-login'
 /**
  * Plugin-owned account-pool endpoint: one route for the pool's batch actions.
  *
@@ -65,7 +75,7 @@ export const TRAE_CHECKIN_PATH = '/plugins/dsh-connect-trae/checkin'
  * claim, and a test is a real chat call. A page that is not the Host's own
  * loopback must not be able to trigger either.
  */
-export const TRAE_POOL_PATH = '/plugins/dsh-connect-trae/pool'
+export const TRAE_POOL_PATH = '/plugins/dsh-trae-connect/pool'
 /** Query parameter selecting which pool batch action a request means. */
 export const TRAE_POOL_ACTION_PARAM = 'action'
 /** Query parameter naming ONE pool account a per-row request addresses. */
@@ -533,7 +543,7 @@ export interface TraePoolPreferences {
  * document never leaves the Host: the browser receives parsed answers, and a
  * preview carries display fields only — never token material.
  */
-export const TRAE_TRANSFER_PATH = '/plugins/dsh-connect-trae/transfer'
+export const TRAE_TRANSFER_PATH = '/plugins/dsh-trae-connect/transfer'
 /** The transfer endpoint's steps. */
 export type TraeTransferAction = 'export' | 'preview' | 'import'
 /** Read the transfer action off a request URL; unknown/absent means undefined. */
@@ -548,7 +558,7 @@ export function transferActionOf(url: string): TraeTransferAction | undefined {
 export const TRAE_REGION_PARAM = 'region'
 
 /** Every region, in card tab order. */
-export const TRAE_REGIONS: readonly TraeRegion[] = ['cn', 'ai']
+export const TRAE_REGIONS: readonly TraeRegion[] = ['cn']
 
 /**
  * Every PANEL, in card tab order: the sections the card renders and the
@@ -570,7 +580,7 @@ export function withTraeRegion(path: string, panel: TraePanel): string {
 
 /**
  * Address one region's transfer route with its step, e.g.
- * `/plugins/dsh-connect-trae/transfer?region=cn&action=export`.
+ * `/plugins/dsh-trae-connect/transfer?region=cn&action=export`.
  *
  * Separate from {@link withTraeRegion} because this route carries a second
  * query parameter: a caller that appended `&action=` by hand would be one typo
@@ -603,7 +613,7 @@ export const TRAE_DETAIL_FAST = 'fast'
 
 /**
  * Address one panel's usage route asking for the FAST document, e.g.
- * `/plugins/dsh-connect-trae/usage?region=cn&detail=fast`.
+ * `/plugins/dsh-trae-connect/usage?region=cn&detail=fast`.
  *
  * Kept beside {@link withTraeRegion} for the same reason as
  * {@link withTraeTransferAction}: the region is already a parameter, so a caller
@@ -857,7 +867,14 @@ export interface TraeWebAccount {
   enterprise: boolean
   /** Routing bucket of this account, derived from its credential. */
   region: TraeRegion
-  source: 'desktop' | 'dsh' | 'cli'
+  /**
+   * Where this credential came from.
+   *
+   * `web` is the browser login: the account was signed in through the
+   * authorization page, not read out of a Trae app installation, so its token
+   * is bound to the plugin's own device identity.
+   */
+  source: 'desktop' | 'dsh' | 'cli' | 'web'
   tokenExpiresAtMs: number
   /**
    * When this account's REFRESH token expires, when the credential carries one.
@@ -1152,13 +1169,11 @@ export function regionPerAccountCheckinDeviceOf(value: unknown, panel: TraePanel
  * {@link regionsMapOf}).
  */
 export function regionEnabledOf(value: unknown, panel: TraePanel): boolean {
-  // Mirrors the Host's `regionEnabled` EXACTLY, including its one exception:
-  // the enterprise panel defaults OFF (a consumer-only account cannot use that
-  // pool). Card and Host disagreeing here would make the switch render one
-  // state while the route is in the other.
+  // Mirrors the Host's `regionEnabled` EXACTLY. Card and Host disagreeing here
+  // would make the switch render one state while the route is in the other.
   const stored = regionSlotOf(value, panel)['enabled']
   if (typeof stored === 'boolean') return stored
-  return panel !== 'enterprise'
+  return true
 }
 
 /**
@@ -1396,13 +1411,9 @@ export function drawImageEnabledOf(value: unknown, panel: TraePanel): boolean {
  * without asking again, which is why both gates are read here rather than at
  * the checkbox.
  *
- * `enterprise` is refused structurally, even if someone later adds it to
- * {@link DRAW_IMAGE_PANELS}: consent must never cross into the tenant billing
- * surface by editing a list.
  */
 export function drawImagePanelsOf(value: unknown): TraePanel[] {
-  return TRAE_PANELS.filter(panel => panel !== 'enterprise'
-    && DRAW_IMAGE_PANELS.includes(panel)
+  return TRAE_PANELS.filter(panel => DRAW_IMAGE_PANELS.includes(panel)
     && regionEnabledOf(value, panel)
     && drawImageEnabledOf(value, panel))
 }
@@ -1587,15 +1598,6 @@ export type TraeWebUsage =
     }
     credits?: TraeWebCredits
     creditsError?: string
-    /**
-     * Set when this panel has no readable balance by design, rather than by
-     * failure. Only `enterprise` does: a tenant's spend is not reported by any
-     * endpoint the plugin can reach (every tenant quota path answers 404), so
-     * the figure exists solely in the enterprise console. The card must say so
-     * instead of rendering the consumer packs, which belong to the personal
-     * balance and would be read as the tenant's.
-     */
-    creditsUnavailable?: 'enterprise'
     /**
      * Present only when the bound account is out of credit AND another account
      * on this machine has some (issue #25). The card then offers a one-click

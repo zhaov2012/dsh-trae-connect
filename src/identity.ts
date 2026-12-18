@@ -168,9 +168,7 @@ export async function readTraeIdentity(candidate: TraeStorageCandidate, options:
   // order and non-existent candidates are simply skipped.
   const APP_NAMES_BY_EDITION: Readonly<Record<TraeEdition, string>> = {
     cn: 'Trae CN',
-    sg: 'Trae',
     solo: 'TRAE SOLO CN',
-    'solo-sg': 'TRAE SOLO',
   }
   const appName = APP_NAMES_BY_EDITION[candidate.edition]
   const productPaths: string[] = []
@@ -260,8 +258,6 @@ export async function pickTraeStorageIdentity(
 const CLI_HOME_BY_EDITION: Readonly<Record<TraeEdition, string>> = {
   cn: '.trae-cn',
   solo: '.trae-cn',
-  sg: '.trae',
-  'solo-sg': '.trae',
 }
 
 /**

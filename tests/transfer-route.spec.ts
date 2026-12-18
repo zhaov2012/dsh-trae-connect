@@ -186,7 +186,7 @@ describe('transfer route', () => {
   })
 
   it('exports only the selected accounts, in the transfer file format', async () => {
-    const harness = await mount([cnCredential(), cnCredential({ userId: 'user-2', accountName: 'Other', edition: 'sg', host: 'https://api.trae.ai' })])
+    const harness = await mount([cnCredential(), cnCredential({ userId: 'user-2', accountName: 'Other' })])
     const { res, status, body } = response()
     await harness.handler(request('POST', `${TRAE_TRANSFER_PATH}?region=cn&action=export`, { accountIds: ['user-1'] }), res)
     expect(status()).toBe(200)

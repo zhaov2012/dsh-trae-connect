@@ -10,11 +10,9 @@ import { regionEnabled, regionStateOf } from '../src/index.ts'
 import { nextRegionEnabled, nextRegionSlots, regionEnabledOf } from '../src/status-paths.ts'
 
 describe('regionOfEdition', () => {
-  it('maps the four editions onto the two routing buckets', () => {
+  it('maps every edition this build scans onto the CN bucket', () => {
     expect(regionOfEdition('cn')).toBe('cn')
     expect(regionOfEdition('solo')).toBe('cn')
-    expect(regionOfEdition('sg')).toBe('ai')
-    expect(regionOfEdition('solo-sg')).toBe('ai')
   })
 })
 
@@ -58,30 +56,39 @@ describe('regionOfHost', () => {
 
 describe('regionOfCredential', () => {
   it('prefers the userRegion claim over host and edition', () => {
-    // The desktop international credential: SG claim + SG host + SG edition.
-    expect(regionOfCredential({ edition: 'sg', host: 'https://api-sg-central.trae.ai', userRegion: 'SG' })).toBe('ai')
+    // The desktop international credential: an SG claim on an SG host.
+    expect(regionOfCredential({ edition: 'cn', host: 'https://api-sg-central.trae.ai', userRegion: 'SG' })).toBe('ai')
     // A CN claim wins even when later levels disagree.
-    expect(regionOfCredential({ edition: 'solo-sg', host: 'https://growsg-normal.trae.ai', userRegion: 'cn' })).toBe('cn')
+    expect(regionOfCredential({ edition: 'solo', host: 'https://growsg-normal.trae.ai', userRegion: 'cn' })).toBe('cn')
   })
 
   it('falls back to the host suffix, then the edition label', () => {
     expect(regionOfCredential({ edition: 'cn', host: 'https://api-sg-central.trae.ai' })).toBe('ai')
-    expect(regionOfCredential({ edition: 'solo-sg', host: 'https://api.trae.cn' })).toBe('cn')
+    expect(regionOfCredential({ edition: 'solo', host: 'https://api.trae.cn' })).toBe('cn')
     // CLI tokens carry neither claim nor usable host: the edition decides.
     expect(regionOfCredential({ edition: 'cn', host: 'https://api.trae.cn' })).toBe('cn')
     expect(regionOfCredential({ edition: 'solo' })).toBe('cn')
-    expect(regionOfCredential({ edition: 'solo-sg' })).toBe('ai')
+    // A foreign credential never becomes `cn` by accident: the US cluster is
+    // recognised from its host alone, with no claim to lean on.
+    expect(regionOfCredential({ edition: 'cn', host: 'https://grow-normal.traeapi.us' })).toBe('us')
   })
 })
 
 describe('REGION_GATEWAYS', () => {
-  it('keeps one verified gateway per region and never shares a chat base', () => {
+  it('publishes the CN gateways only', () => {
+    expect(Object.keys(REGION_GATEWAYS)).toEqual(['cn'])
     expect(REGION_GATEWAYS.cn.chat).toBe('https://trae-api-cn.mchost.guru')
-    expect(REGION_GATEWAYS.ai.chat).toBe('https://coresg-normal.trae.ai')
     expect(REGION_GATEWAYS.cn.remote).toContain('solo.trae.cn')
-    expect(REGION_GATEWAYS.ai.remote).toContain('coresg-normal.trae.ai')
-    expect(REGION_GATEWAYS.cn.chat).not.toBe(REGION_GATEWAYS.ai.chat)
-    expect(REGION_GATEWAYS.cn.remote).not.toBe(REGION_GATEWAYS.ai.remote)
+    expect(REGION_GATEWAYS.cn.pay).toBe('https://api.trae.cn')
+  })
+
+  it('names no foreign host at all', () => {
+    // A map that lists a gateway is a map that invites a request to it, so the
+    // foreign clusters must not even be named here.
+    const serialized = JSON.stringify(REGION_GATEWAYS)
+    expect(serialized).not.toContain('trae.ai')
+    expect(serialized).not.toContain('traeapi.us')
+    expect(serialized).not.toContain('enterprise')
   })
 })
 
@@ -90,15 +97,13 @@ describe('regionStateOf (config bucket migration)', () => {
     const config = {
       regions: {
         cn: { enabledModelIds: ['glm-5.2'] },
-        ai: { enabledModelIds: ['gpt-5.4'] },
       },
       enabledModelIds: ['legacy'],
     }
     expect(regionStateOf(config, 'cn')).toEqual({ enabledModelIds: ['glm-5.2'] })
-    expect(regionStateOf(config, 'ai')).toEqual({ enabledModelIds: ['gpt-5.4'] })
   })
 
-  it('reads the pre-split flat fields as the CN region and only for CN', () => {
+  it('reads the pre-split flat fields as the CN region', () => {
     const legacy = {
       lastCatalog: [{ id: 'glm-5.2', name: 'GLM-5.2' }],
       enabledModelIds: ['glm-5.2'],
@@ -108,10 +113,18 @@ describe('regionStateOf (config bucket migration)', () => {
     // Pre-split configs were always captured from the CN endpoint, so the flat
     // fields are the CN state exactly.
     expect(regionStateOf(legacy, 'cn')).toEqual(legacy)
-    // The ai region NEVER inherits them: that inheritance is the bug where a
-    // stale CN directory is intersected with the international catalog and
-    // silently drops the user's picks.
-    expect(regionStateOf(legacy, 'ai')).toEqual({})
+  })
+
+  it('never lets a stale foreign slot leak into the CN state', () => {
+    // The international slot is gone from this build, but an old profile can
+    // still carry one: it must never be read as the CN state. The literal is
+    // cast because the shape is deliberately OUTSIDE the current type — that
+    // is exactly the case a migrated profile presents.
+    const stale = {
+      regions: { ai: { enabledModelIds: ['gpt-5.4'] } },
+      enabledModelIds: ['glm-5.2'],
+    }
+    expect(regionStateOf(stale as never, 'cn')).toEqual({ enabledModelIds: ['glm-5.2'] })
   })
 
   it('ignores absent flat fields instead of materializing undefined keys', () => {
@@ -124,25 +137,27 @@ describe('regionStateOf (config bucket migration)', () => {
 })
 
 describe('nextRegionSlots (card save merge)', () => {
-  it('writes only the signed-in region and carries the other slot untouched', () => {
+  it('writes only the signed-in region and carries every other slot untouched', () => {
     const existing = {
       cn: { enabledModelIds: ['glm-5.2'], lastCatalog: [], imageModelIds: [], contextBudgets: { 'glm-5.2': 200_000 } },
       ai: { enabledModelIds: ['gpt-5.4'], lastCatalog: [], imageModelIds: [], contextBudgets: {} },
     }
-    const next = nextRegionSlots(existing, 'ai', {
+    const next = nextRegionSlots(existing, 'cn', {
       lastCatalog: [{ id: 'gemini-3.1-pro', name: 'Gemini-3.1-Pro-Preview', input: ['text'] }],
       enabledModelIds: ['gemini-3.1-pro'],
       imageModelIds: [],
       contextBudgets: {},
     })
-    // The ai slot is the new write; the cn slot is carried byte-for-byte.
-    expect(next['ai']).toMatchObject({ enabledModelIds: ['gemini-3.1-pro'] })
-    expect(next['cn']).toEqual(existing['cn'])
+    // The cn slot is the new write.
+    expect(next['cn']).toMatchObject({ enabledModelIds: ['gemini-3.1-pro'] })
+    // A stale foreign slot is carried byte-for-byte: this build never writes
+    // it, but it must not lose the user's data either.
+    expect(next['ai']).toEqual(existing['ai'])
   })
 
   it('tolerates an absent or malformed stored regions value', () => {
     expect(nextRegionSlots(undefined, 'cn', { enabledModelIds: [] })).toEqual({ cn: { enabledModelIds: [] } })
-    expect(nextRegionSlots('garbage', 'ai', { enabledModelIds: [] })).toEqual({ ai: { enabledModelIds: [] } })
+    expect(nextRegionSlots('garbage', 'cn', { enabledModelIds: [] })).toEqual({ cn: { enabledModelIds: [] } })
     expect(nextRegionSlots([1, 2], 'cn', { enabledModelIds: [] })).toEqual({ cn: { enabledModelIds: [] } })
   })
 })
@@ -157,19 +172,18 @@ describe('nextRegionSlots (card save merge)', () => {
 describe('region enable switch', () => {
   it('defaults to enabled for absent slots, empty configs and legacy flat fields', () => {
     expect(regionEnabled({}, 'cn')).toBe(true)
-    expect(regionEnabled({}, 'ai')).toBe(true)
     expect(regionEnabled({ regions: { cn: {} } }, 'cn')).toBe(true)
-    // A pre-split config has no slot and no `enabled`: still both providers on.
+    // A pre-split config has no slot and no `enabled`: still on.
     expect(regionEnabled({ enabledModelIds: ['glm-5.2'] }, 'cn')).toBe(true)
-    expect(regionEnabled({ enabledModelIds: ['glm-5.2'] }, 'ai')).toBe(true)
   })
 
-  it('disables only the region carrying an explicit false', () => {
-    const config = { regions: { ai: { enabled: false }, cn: { enabled: true } } }
-    expect(regionEnabled(config, 'ai')).toBe(false)
-    expect(regionEnabled(config, 'cn')).toBe(true)
-    // One region's switch never leaks into the other's state.
-    expect(regionEnabled({ regions: { cn: { enabled: false } } }, 'ai')).toBe(true)
+  it('disables only the slot carrying an explicit false', () => {
+    expect(regionEnabled({ regions: { cn: { enabled: false } } }, 'cn')).toBe(false)
+    expect(regionEnabled({ regions: { cn: { enabled: true } } }, 'cn')).toBe(true)
+    // A stale foreign slot never switches the CN provider off. Cast: the shape
+    // is outside the current type on purpose, since only a migrated profile
+    // can carry it.
+    expect(regionEnabled({ regions: { cn: { enabled: true }, ai: { enabled: false } } } as never, 'cn')).toBe(true)
   })
 
   it('reads the same rule from the card side (regionEnabledOf)', () => {
@@ -187,9 +201,7 @@ describe('region enable switch', () => {
       [1, 2],
     ]
     for (const regions of shapes) {
-      for (const region of ['cn', 'ai'] as const) {
-        expect(regionEnabledOf(regions, region)).toBe(regionEnabled({ regions: regions as never }, region))
-      }
+      expect(regionEnabledOf(regions, 'cn')).toBe(regionEnabled({ regions: regions as never }, 'cn'))
     }
   })
 
@@ -202,17 +214,19 @@ describe('region enable switch', () => {
     // The flag flips; every other field of that slot survives the round trip —
     // switching a provider off must never discard the user's model picks.
     expect(off['cn']).toEqual({ ...existing.cn, enabled: false })
-    // The other region is carried byte-for-byte.
+    // A stale foreign slot is carried byte-for-byte.
     expect(off['ai']).toEqual(existing.ai)
     // And switching back on restores the same slot.
     expect(nextRegionEnabled(off, 'cn', true)['cn']).toEqual(existing.cn)
   })
 
-  it('toggles a region that has no slot yet without inventing sibling fields', () => {
-    const off = nextRegionEnabled(undefined, 'ai', false)
-    expect(off).toEqual({ ai: { enabled: false } })
-    expect(regionEnabledOf(off, 'ai')).toBe(false)
-    expect(regionEnabledOf(off, 'cn')).toBe(true)
+  it('toggles a panel that has no slot yet without inventing sibling fields', () => {
+    const off = nextRegionEnabled(undefined, 'cn', false)
+    expect(off).toEqual({ cn: { enabled: false } })
+    expect(regionEnabledOf(off, 'cn')).toBe(false)
+    // A stale foreign slot keeps its own flag: the toggle never reaches it.
+    const withStale = nextRegionEnabled({ ai: { enabled: true } }, 'cn', false)
+    expect(withStale['ai']).toEqual({ enabled: true })
   })
 
   /**
@@ -223,6 +237,9 @@ describe('region enable switch', () => {
    * though the write had actually succeeded. Both shapes must now agree.
    */
   it('reads the on/off flag from the whole settings section AND from the regions map', () => {
+    // CN-only build: the `ai` slot below is deliberately outside the type (a
+    // migrated profile can still carry one), so the shape is cast. Its presence
+    // is the point — a stale sibling must not change the CN answer.
     const section = {
       authFile: '/tmp/x.json',
       edition: 'auto',
@@ -231,10 +248,8 @@ describe('region enable switch', () => {
     }
     // The `regions` map (what the Host and the fixed card pass).
     expect(regionEnabledOf(section.regions, 'cn')).toBe(false)
-    expect(regionEnabledOf(section.regions, 'ai')).toBe(true)
     // The whole section (what the buggy card passed). Must NOT silently be true.
     expect(regionEnabledOf(section, 'cn')).toBe(false)
-    expect(regionEnabledOf(section, 'ai')).toBe(true)
     // A section whose `regions` key is absent still reads as "everything on".
     expect(regionEnabledOf({ authFile: '/tmp/x.json' }, 'cn')).toBe(true)
   })
@@ -254,16 +269,13 @@ describe('region enable switch', () => {
    */
   it('does NOT hop a layer when the regions MAP itself carries a stale `regions` key', () => {
     const dirtyMap = {
-      regions: { cn: { enabled: true }, ai: { enabled: true } }, // stale duplicate
+      regions: { cn: { enabled: true } }, // stale duplicate
       cliBridge: { enabled: false },
       cn: { enabled: false }, // the real slot
-      ai: { enabled: true },
     }
     expect(regionEnabledOf(dirtyMap, 'cn'), 'must read the shallow slot').toBe(false)
-    expect(regionEnabledOf(dirtyMap, 'ai')).toBe(true)
     // The whole section still hops, because none of ITS OWN keys is a panel id.
     expect(regionEnabledOf({ regions: dirtyMap, authFile: '/tmp/x.json' }, 'cn')).toBe(false)
-    expect(regionEnabledOf({ regions: dirtyMap }, 'ai')).toBe(true)
   })
 
   it('returns the regions map (not the whole section) from a toggle', () => {

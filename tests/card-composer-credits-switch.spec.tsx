@@ -12,23 +12,22 @@
  * card, clicks the real input, and asserts on the settings WRITE rather than on
  * internals.
  *
- * The switch is carried in BOTH regions, because the readout it gates serves
- * both provider routes (a CN balance on `trae`, the plan on `trae-global`). It
- * is one setting and one write on either tab — see the 国际版 specs below, which
- * exist because this box used to be hidden there.
+ * CN-ONLY: this fork serves the domestic service and publishes one panel, so the
+ * switch and the seat picker appear on that one panel only. The 国际版 specs that
+ * used to live here (the box on both tabs, the same write from either, the
+ * `row.showPointsInMainUiHintAi` wording) are gone with the panel they described
+ * — keeping them would assert about a tab that cannot be rendered. What survives
+ * from them is the part that was never about the second region: the box writes
+ * exactly one field, and the hint names the figure the reader will actually see.
  *
- * The block commits on 保存, so the write assertions go through the button: a
- * tick must NOT reach the settings document on its own (that is what makes
- * 放弃修改 mean something), and the save must write exactly the fields the
- * draft moved.
+ * The block commits on the click that flips a switch — there is no 保存 button —
+ * so the write assertions follow the tick.
  *
  * The control is selected by its LABEL, never by position: the card also
- * carries the two per-region provider switches, and a positional pick would
- * silently start asserting about the wrong control. The block's buttons are
- * looked up inside the 设置 SECTION, because the model block above carries
- * 保存/放弃修改 buttons of its own with the same labels.
+ * carries other preference rows, and a positional pick would silently start
+ * asserting about the wrong control.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TraeUsageCard } from '../src/client/TraeUsageCard.tsx'
@@ -78,9 +77,9 @@ function creditsSwitch(): HTMLInputElement {
 /**
  * Wait for one preference write to reach the recorded document.
  *
- * There is no 保存 button any more: the 设置 block's switches commit on the
- * click that flips them, matching the sibling dsh-connect-workbuddy card. So the
- * assertion is simply that the write follows the tick.
+ * There is no 保存 button: the 设置 block's switches commit on the click that
+ * flips them, matching the sibling dsh-connect-workbuddy card. So the assertion
+ * is simply that the write follows the tick.
  */
 async function waitForWrite(writes: { field: string; value: unknown }[]): Promise<void> {
   await vi.waitFor(() => { expect(writes.length).toBeGreaterThan(0) })
@@ -144,48 +143,16 @@ describe('the composer-credits switch in the card', () => {
     expect(screen.queryByText('row.settingsDirty')).toBeNull()
   })
 
-  it('is PRESENT on the 国际版 tab too: that region has a plan readout to mirror', () => {
-    // The switch was CN-only while the underlying readout was. It is not any
-    // more: the composer readout serves BOTH provider routes, showing a CN
-    // BALANCE on `trae` and the PLAN on `trae-global` (see `ComposerPoints`).
-    // Hiding the switch on the international tab left that readout reachable
-    // from nowhere, so the box is carried in both regions — it is the same
-    // setting and the same write, not a second switch.
-    renderOpen(makeScope({}).scope)
-    expect(creditsSwitch()).not.toBeNull()
-
-    fireEvent.click(screen.getByRole('tab', { name: /row\.tabAi/ }))
-    expect(creditsSwitch()).not.toBeNull()
-
-    // ...and it is still there on the CN tab.
-    fireEvent.click(screen.getByRole('tab', { name: /row\.tabCn/ }))
-    expect(creditsSwitch()).not.toBeNull()
-  })
-
-  it('still writes the same field from the 国际版 tab', async () => {
-    // One setting, two regions: the box on the ai tab must commit exactly the
-    // field the readout reads. A per-region copy of this switch would need two
-    // settings and would let the readout disagree with the tab it was set on.
-    const holder = makeScope({})
-    renderOpen(holder.scope)
-    fireEvent.click(screen.getByRole('tab', { name: /row\.tabAi/ }))
-    fireEvent.click(creditsSwitch())
-    await waitForWrite(holder.writes)
-    expect(holder.writes).toEqual([{ field: 'showPointsInMainUi', value: true }])
-    expect(composerPointsEnabledOf(holder.scope as never)).toBe(true)
-  })
-
-  it('names the readout this tab actually gets in the hint', () => {
-    // The hint used to describe both regions at once ("…on the CN side, …on the
-    // international one") because it only ever rendered on one tab. Now that it
-    // renders on both, the hint is scoped to the tab it is on, so the box
-    // answers "what do I get if I tick this?" without a tab switch.
+  it('names the readout this panel actually gets in the hint', () => {
+    // The hint must describe the figure the reader is about to turn on. With one
+    // panel there is one figure — a CN balance — so the CN wording is the only
+    // one that can be true. The retired international wording
+    // (`row.showPointsInMainUiHintAi`, "the global plan") described a readout
+    // this fork no longer has; asserting its ABSENCE pins that it cannot come
+    // back by a stray locale merge.
     renderOpen(makeScope({}).scope)
     expect(screen.getByText('row.showPointsInMainUiHint')).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('tab', { name: /row\.tabAi/ }))
-    expect(screen.getByText('row.showPointsInMainUiHintAi')).toBeTruthy()
-    expect(screen.queryByText('row.showPointsInMainUiHint')).toBeNull()
+    expect(screen.queryByText('row.showPointsInMainUiHintAi')).toBeNull()
   })
 
   it('refuses to write on a read-only scope, and stays unchecked', () => {
@@ -220,22 +187,21 @@ describe('the credit-position picker in the card (learned from workbuddy #62)', 
     expect(positionPicker().value).toBe('composer')
   })
 
-  it('shows the stored seat for the ACTIVE tab, and follows the tab switch', () => {
-    // The seat is per REGION, so the control must reflect whichever tab it is
-    // on rather than one global value — the two tabs move independently.
+  it('shows the stored seat for the cn panel', () => {
+    // One panel, one seat. A document written by 4.19.x may also carry
+    // `regions.ai.creditPosition`; that slot is not drawn anywhere any more, so
+    // the picker must read the CN slot and nothing else.
     renderOpen(makeScope({
       showPointsInMainUi: true,
       regions: { cn: { creditPosition: 'stats' }, ai: { creditPosition: 'composer' } },
     }).scope)
     expect(positionPicker().value).toBe('stats')
-
-    fireEvent.click(screen.getByRole('tab', { name: /row\.tabAi/ }))
-    expect(positionPicker().value).toBe('composer')
   })
 
-  it('writes the picked seat into THIS region\'s slot alone', async () => {
-    // The write must be a whole-slot merge, so moving the CN readout cannot drop
-    // that region's model picks or disturb the international slot.
+  it('writes the picked seat into the cn slot alone, carrying the rest through', async () => {
+    // The write must be a whole-slot merge, so moving the readout cannot drop
+    // that region's model picks — and a legacy `ai` slot in an upgraded document
+    // must ride along untouched rather than be deleted by a key it does not know.
     const holder = makeScope({
       showPointsInMainUi: true,
       regions: {
@@ -255,8 +221,8 @@ describe('the credit-position picker in the card (learned from workbuddy #62)', 
     expect(regions['ai']?.['creditPosition']).toBe('stats')
   })
 
-  it('disables the picker for a region that is switched off, rather than hiding it', () => {
-    // A region that is off has no readout to place, so the control must not
+  it('disables the picker for a panel that is switched off, rather than hiding it', () => {
+    // A panel that is off has no readout to place, so the control must not
     // write. It is DISABLED rather than removed: a control that vanished would
     // read as the feature having gone away.
     const holder = makeScope({ showPointsInMainUi: true, regions: { cn: { enabled: false } } })

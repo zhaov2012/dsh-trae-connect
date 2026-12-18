@@ -13,7 +13,7 @@
  * `no free model is available to test against` reached a Chinese UI as raw
  * English (or as a generic line), instead of 「当前区域没有可用的免费模型…」.
  *
- * @module dsh-connect-trae/tests/pool-failure-text
+ * @module dsh-trae-connect/tests/pool-failure-text
  */
 import { describe, expect, it } from 'vitest'
 import { poolFailureText, type PoolFailureInput } from '../src/client/pool-failure.ts'

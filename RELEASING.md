@@ -1,6 +1,6 @@
 # 发布流程（Release Flow）
 
-> 本文档是 `dsh-connect-trae` 的**唯一权威发布流程**。发布前请通读一遍。
+> 本文档是 `dsh-trae-connect` 的**唯一权威发布流程**。发布前请通读一遍。
 >
 > 九个步骤：① 确认代码/测试/版权 → ② 改版本号 → ③ CHANGELOG 定稿日期 → ④ 提交 + 打 tag + 推送
 > → ⑤ `npm publish` → ⑥ 2FA → ⑦ 验证发布成功 → ⑧ 发布后一致性核验 → ⑨ 创建 GitHub Release。
@@ -15,9 +15,9 @@
 
 ## 前置条件
 
-- npm 已登录：`npm whoami` 应显示 `dmh2002`（若报 `need auth`，先 `npm login`）。
+- npm 已登录：`npm whoami` 应显示持有包名 `dsh-trae-connect` 的那个账号（若报 `need auth`，先 `npm login`）。
 - 账号若开启 2FA（两步验证）：`npm publish` 时需**在浏览器确认一步**。
-- GitHub 仓库：`https://github.com/dingminhua/dsh-connect-trae`（默认分支 `main`）。
+- GitHub 仓库：`https://github.com/zhaov2012/dsh-trae-connect`（默认分支 `main`；上游 `dingminhua/dsh-connect-trae` 只作对照，不在上面发布）。
 - 网络：本机已配置代理 `127.0.0.1:7897`（git 与 npm 均已配置；若在其他机器发布，直连即可）。
 
 ## 每次发布的完整步骤
@@ -25,7 +25,7 @@
 ### 1. 确认代码、测试与版权
 
 ```bash
-cd /Users/<user>/DshProject/dsh-connect-trae
+cd /Users/<user>/DshProject/dsh-trae-connect
 pnpm run check              # typecheck + test + build，应全部通过
 pnpm run verify:privacy     # 发布物隐私核验，必须 0 失败（见下节）
 grep -F "Copyright (c) 2026 LaoDing" LICENSE
@@ -163,8 +163,8 @@ npm pack --dry-run
 ### 7. 验证发布成功
 
 ```bash
-npm view dsh-connect-trae version            # 应显示 X.Y.Z
-npm view dsh-connect-trae dist-tags.latest   # 应为 X.Y.Z
+npm view dsh-trae-connect version            # 应显示 X.Y.Z
+npm view dsh-trae-connect dist-tags.latest   # 应为 X.Y.Z
 ```
 
 > 刚发布后 registry 读缓存可能有短暂延迟，稍等重查即可。
@@ -180,7 +180,7 @@ npm view dsh-connect-trae dist-tags.latest   # 应为 X.Y.Z
 > （`registry.time` 与报错同一分钟），线上 `latest` 早已是 2.4.0。随后手动 `npm publish` 只得到
 > `E409 You cannot publish over the previously published versions`，这才暴露真相。
 >
-> **判据**：`npm view dsh-connect-trae versions` 里出现了 `X.Y.Z`，就是发布成功——无论终端里报了什么。
+> **判据**：`npm view dsh-trae-connect versions` 里出现了 `X.Y.Z`，就是发布成功——无论终端里报了什么。
 > 反向也成立：只有 registry 上没有该版本，才算失败。凭据类错误（EOTP / E401 / 非交互 OTP）尤其容易
 > 出现在上传**之后**的响应处理阶段，不能当作否定证据。
 
@@ -221,10 +221,10 @@ registry 上查无此版本）——**`2` 不是「发不出去」，是「还�
 ```bash
 # 1) 拉下已发布的包并解开
 cd /tmp && rm -rf verify && mkdir verify && cd verify
-npm pack dsh-connect-trae@X.Y.Z && tar -xzf dsh-connect-trae-X.Y.Z.tgz
+npm pack dsh-trae-connect@X.Y.Z && tar -xzf dsh-trae-connect-X.Y.Z.tgz
 
 # 2) 逐文件与 tagged 提交对比（仓库目录内执行）
-cd /Users/<user>/DshProject/dsh-connect-trae
+cd /Users/<user>/DshProject/dsh-trae-connect
 for f in CHANGELOG.md README.md README.en.md LICENSE THIRD_PARTY_NOTICES.md \
          cordis.patch.yml package.json screenshots.json; do
   a=$(shasum -a 256 "/tmp/verify/package/$f" | cut -d' ' -f1)
@@ -254,7 +254,7 @@ done
 **每个发布版本都要有对应的 Release**（v2.0.6 起一直如此）。tag 只是 git 里的锚点，Release 才是用户在
 GitHub 上能看到的发布说明，也是仓库首页右侧的版本入口。
 
-在 <https://github.com/dingminhua/dsh-connect-trae/releases/new> 填写：
+在 <https://github.com/zhaov2012/dsh-trae-connect/releases/new> 填写：
 
 | 字段 | 填什么 |
 | --- | --- |

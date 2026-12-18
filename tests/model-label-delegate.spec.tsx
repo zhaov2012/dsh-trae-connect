@@ -27,7 +27,7 @@ function props(renderNext?: ModelLabelProps['renderNext']): ModelLabelProps {
 describe('nextForeignLabelEntry', () => {
   it('picks the first non-connector entry after the winning priority', () => {
     const entries = [
-      { component: own, options: { priority: -102 }, module: 'dsh-connect-trae-client' },
+      { component: own, options: { priority: -102 }, module: 'dsh-trae-connect-client' },
       { component: own, options: { priority: -101 }, module: 'dsh-connect-qoder-client' },
       foreign,
       { component: own, options: { priority: 0 }, module: 'another-plugin' },

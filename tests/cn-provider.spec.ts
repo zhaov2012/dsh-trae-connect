@@ -1,15 +1,22 @@
 /**
- * Enterprise (tenant) provider: the second CN chat pool.
+ * The CN provider: the one chat pool this build serves.
  *
- * These cases pin the three properties that make the split safe:
- *  1. the pool a turn reaches is decided by the PROVIDER, never per call;
- *  2. `trae-enterprise` never falls back to the consumer pool; and
- *  3. the tenant gateway's wire quirks are handled — a per-call `session_id`,
- *     and a refusal that arrives as HTTP 200 with an `event:error` first frame.
+ * These cases pin the properties that make the single-pool build safe:
+ *  1. the CN region publishes exactly one provider, and the pool a turn
+ *     reaches is decided by the PROVIDER, never per call;
+ *  2. the consumer gateway's wire quirks are handled — a per-call
+ *     `session_id`, and a refusal that arrives as HTTP 200 with an
+ *     `event:error` first frame is NOT reinterpreted on the consumer route;
+ *  3. a case-sensitive `config_name` mapping keeps `deepseek-v4.1-flash`
+ *     usable: the Remote directory id is lowercase while the gateway's
+ *     `config_name` is `DeepSeek-V4.1-Flash`.
  *
- * A fourth group covers the case-sensitive `config_name` mapping that made
- * `deepseek-v4.1-flash` unusable: the Remote directory id is lowercase while
- * the gateway's `config_name` is `DeepSeek-V4.1-Flash`.
+ * SCOPE NOTE (4.20.0). This file used to be `enterprise-provider.spec.ts` and
+ * pinned the second CN chat pool (the tenant gateway) beside the consumer one.
+ * That pool is gone in a CN-only build, so its cases went with it; what stayed
+ * here is everything that still describes a live gateway. The file was renamed
+ * rather than emptied, because a file named after a pool that no longer exists
+ * would misdescribe what it guards.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import z from '@deepseek-ai/schemastery'
@@ -17,14 +24,11 @@ import {
   displayNameOfTraeProvider,
   regionOfTraeProvider,
   routeOfTraeProvider,
-  TRAE_AI_PROVIDER,
-  TRAE_ENTERPRISE_PROVIDER,
   TRAE_PROVIDER,
   TRAE_PROVIDER_IDS,
   TRAE_PROVIDER_ROUTES,
 } from '../src/adapter.ts'
 import { TraeCatalog } from '../src/catalog.ts'
-import { TRAE_ENTERPRISE_HOST } from '../src/region.ts'
 import { createTraeShim, type TraeShim, type TraeShimRoute } from '../src/shim.ts'
 import { TraeSoloBridge } from '../src/solo-bridge.ts'
 import { TraeSoloUpstreamClient } from '../src/solo.ts'
@@ -52,12 +56,11 @@ const identity: TraeIdentity = {
 } as TraeIdentity
 
 /** Client bound to a recording `fetchImpl`, so the wire body is observable. */
-function recordingClient(route: 'solo' | 'enterprise', respond?: (url: string, init: RequestInit) => Response) {
+function recordingClient(respond?: (url: string, init: RequestInit) => Response) {
   const calls: { url: string; body: Record<string, unknown> }[] = []
   const client = new TraeSoloUpstreamClient({
     credential: async () => credential,
     identity: async () => identity,
-    route,
     log: () => {},
     fetchImpl: async (url, init) => {
       calls.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
@@ -76,112 +79,67 @@ function sse(body: string): Response {
 
 const ASK = JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], model: 'glm-5.3-flash' })
 
-describe('enterprise provider ids', () => {
-  it('publishes the enterprise provider beside the consumer one on cn only', () => {
-    expect(TRAE_PROVIDER_IDS.cn).toEqual([TRAE_PROVIDER, TRAE_ENTERPRISE_PROVIDER])
-    expect(TRAE_PROVIDER_IDS.ai).toEqual([TRAE_AI_PROVIDER])
+describe('provider ids', () => {
+  it('publishes exactly one provider on the CN region', () => {
+    expect(TRAE_PROVIDER_IDS.cn).toEqual([TRAE_PROVIDER])
   })
 
-  it('maps each provider to its billing pool', () => {
+  it('maps the provider to its billing pool', () => {
     expect(routeOfTraeProvider(TRAE_PROVIDER)).toBe('solo')
-    expect(routeOfTraeProvider(TRAE_ENTERPRISE_PROVIDER)).toBe('enterprise')
-    expect(routeOfTraeProvider(TRAE_AI_PROVIDER)).toBe('solo')
     expect(routeOfTraeProvider('not-a-trae-provider')).toBeUndefined()
     expect(TRAE_PROVIDER_ROUTES).not.toHaveProperty('trae-enterprise-vision')
   })
 
-  it('keeps the enterprise provider in the cn region and gives it its own name', () => {
-    expect(regionOfTraeProvider(TRAE_ENTERPRISE_PROVIDER)).toBe('cn')
+  it('keeps the provider in the cn region and gives it its own name', () => {
     expect(regionOfTraeProvider(TRAE_PROVIDER)).toBe('cn')
-    expect(regionOfTraeProvider(TRAE_AI_PROVIDER)).toBe('ai')
-    expect(displayNameOfTraeProvider(TRAE_ENTERPRISE_PROVIDER)).toBe('Trae 企业版')
     expect(displayNameOfTraeProvider(TRAE_PROVIDER)).toBe('Trae')
   })
 })
 
-describe('enterprise route wire shape', () => {
-  it('sends the tenant gateway and stamps a per-call session_id', async () => {
-    const { client, calls } = recordingClient('enterprise')
+describe('the consumer route wire shape', () => {
+  it('stamps a per-call session_id on every request', async () => {
+    const { client, calls } = recordingClient()
     const result = await client.chatStream(ASK, undefined, 'solo_work_remote')
     expect(result.ok).toBe(true)
     expect(calls).toHaveLength(1)
-    expect(new URL(calls[0]!.url).host).toBe(new URL(TRAE_ENTERPRISE_HOST).host)
     expect(typeof calls[0]!.body['session_id']).toBe('string')
     expect((calls[0]!.body['session_id'] as string).length).toBeGreaterThan(8)
   })
 
   it('gives every call its own session_id', async () => {
-    const { client, calls } = recordingClient('enterprise')
+    // Measured 2026-12-04 on the live CN consumer gateway: a body carrying one
+    // is accepted, and a new-user promo model (minimax-m4) REQUIRES it. So the
+    // id is stamped for every call, and what must hold is that it is fresh.
+    const { client, calls } = recordingClient()
     await client.chatStream(ASK)
     await client.chatStream(ASK)
     expect(calls[0]!.body['session_id']).not.toBe(calls[1]!.body['session_id'])
   })
 
-  it('keeps the consumer route on the consumer gateway, and stamps session_id there too', async () => {
-    // The route separation is what this test exists for. The `session_id`
-    // assertion is the part issue #111 changed: it used to assert ABSENCE on
-    // the consumer route, because a comment claimed that gateway rejects a body
-    // carrying one. Measured 2026-12-04 on the live CN consumer gateway, that
-    // is false — six ordinary models answered OK with and without it, and a
-    // new-user promo model (minimax-m4) REQUIRES it. So the id is now stamped
-    // for every route, and what must hold is that it is fresh per call.
-    const { client, calls } = recordingClient('solo')
-    await client.chatStream(ASK)
-    await client.chatStream(ASK)
-    expect(new URL(calls[0]!.url).host).not.toBe(new URL(TRAE_ENTERPRISE_HOST).host)
-    expect(typeof calls[0]!.body['session_id']).toBe('string')
-    expect(calls[0]!.body['session_id']).not.toBe(calls[1]!.body['session_id'])
-  })
-
-  it('reads the ROSTER from the route it is pinned to', async () => {
-    // The two pools publish different rosters (`DeepSeek-V4.1-Flash` is listed
-    // only by the enterprise one), so a route-pinned client that read the
-    // consumer roster would never discover its own pool's exclusive models.
-    for (const route of ['solo', 'enterprise'] as const) {
-      const asked: string[] = []
-      const client = new TraeSoloUpstreamClient({
-        credential: async () => credential,
-        identity: async () => identity,
-        route,
-        log: () => {},
-        fetchImpl: async (url) => {
-          asked.push(new URL(String(url)).host)
-          return new Response(JSON.stringify({ config_info_list: [{ config_name: `model-of-${route}` }] }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          })
-        },
-      })
-      await client.fetchModels()
-      const expected = route === 'enterprise' ? new URL(TRAE_ENTERPRISE_HOST).host : 'trae-api-cn.mchost.guru'
-      expect(new Set(asked)).toEqual(new Set([expected]))
-    }
+  it('reads the ROSTER from the gateway it is pinned to', async () => {
+    const asked: string[] = []
+    const client = new TraeSoloUpstreamClient({
+      credential: async () => credential,
+      identity: async () => identity,
+      log: () => {},
+      fetchImpl: async (url) => {
+        asked.push(new URL(String(url)).host)
+        return new Response(JSON.stringify({ config_info_list: [{ config_name: 'model-of-solo' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    })
+    await client.fetchModels()
+    expect(new Set(asked)).toEqual(new Set(['trae-api-cn.mchost.guru']))
   })
 })
 
-describe('enterprise refusal handling', () => {
+describe('consumer refusal handling', () => {
   const refusal = 'event:error\ndata:{"code":4001,"message":"We\'re sorry, the param is invalid. Please try with a valid param.","extra":null}\n\n'
 
-  it('turns an HTTP 200 + event:error into a real client error', async () => {
-    const { client } = recordingClient('enterprise', () => sse(refusal))
-    const result = await client.chatStream(ASK)
-    expect(result.ok).toBe(false)
-    if (result.ok) return
-    expect(result.kind).toBe<'client'>('client')
-    expect(result.message).toContain('4001')
-  })
-
-  it('passes a normal stream through byte-for-byte', async () => {
-    const body = 'id:1\nevent:output\ndata:{"response":"PONG"}\n\nid:2\nevent:done\ndata:{"finish_reason":"stop"}\n\n'
-    const { client } = recordingClient('enterprise', () => sse(body))
-    const result = await client.chatStream(ASK)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(await result.response.text()).toBe(body)
-  })
-
   it('does not reinterpret a consumer 200 (the consumer gateway never refuses that way)', async () => {
-    const { client } = recordingClient('solo', () => sse(refusal))
+    const { client } = recordingClient(() => sse(refusal))
     const result = await client.chatStream(ASK)
     expect(result.ok).toBe(true)
   })

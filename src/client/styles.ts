@@ -663,16 +663,6 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-pool-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .dsm-trae-pool-action-checkin{flex:none;white-space:nowrap}
 .dsm-trae-pool-action-test{flex:none;white-space:nowrap}
-/* Reference text, folded away. Same <details>/<summary> shape as the WorkBuddy
-   sibling's "how the pool picks an account": keyboard-operable and
-   screen-reader-expanded natively, and nothing to keep in sync in state. The
-   paragraphs inside are plain .dsm-trae-pool-note - the container only supplies
-   the frame, so their own type scale stays authoritative. */
-.dsm-trae-pool-more{border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.18));border-radius:10px;background:var(--dsw-alias-bg-layer-2,#24262c);overflow:hidden}
-.dsm-trae-pool-more-summary{padding:8px 12px;cursor:pointer;user-select:none;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;font-weight:600;line-height:18px}
-.dsm-trae-pool-more-summary:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
-.dsm-trae-pool-more-summary:focus-visible{outline:2px solid rgba(86,134,254,.55);outline-offset:-2px}
-.dsm-trae-pool-more-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.18))}
 /* Removing an account from the pool is destructive (it drops THIS panel's saved
    membership), so the hover state takes the error tone rather than the neutral
    one every other outline button gets. */
@@ -971,6 +961,33 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-section-title{margin:0;font-size:15px;font-weight:600;line-height:22px}
 .dsm-trae-section-desc{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#999)}
 .dsm-trae-panel-icon{display:block;border-radius:4px;flex:none}
+/* The BROWSER SIGN-IN block: the way to ACQUIRE a credential on a machine that
+   has no Trae desktop app. It is a container of its own because it is the only
+   control in the account section that is not about an account that is already
+   there — everything above it describes credentials the plugin HAS. */
+.dsm-trae-web-login{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:14px;background:var(--dsw-alias-bg-layer-2,#24262c)}
+/* The label and its hint share a row, and the hint takes the slack: the hint
+   is long and wraps, while the label must keep its natural width so the two
+   never trade places between layouts. */
+.dsm-trae-web-login-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dsm-trae-web-login-label{flex:none;font-size:13px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary,#e6e6e6)}
+.dsm-trae-web-login-hint{flex:1;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#9aa0a8)}
+.dsm-trae-web-login-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* The pending block nests INSIDE the sign-in block, one shade deeper, so the
+   step the user is on reads as a sub-state of the sign-in rather than as a
+   third sibling section of the account panel. */
+.dsm-trae-web-login-pending{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.18));border-radius:10px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
+.dsm-trae-web-login-note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#c6c9d0)}
+.dsm-trae-web-login-url-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#9aa0a8)}
+/* The authorization URL is long and must be COPYABLE, so it is a readonly
+   field the user can select — not a button, which would hide the very string
+   the paste-back path needs. */
+.dsm-trae-web-login-url{appearance:none;font:inherit;box-sizing:border-box;width:100%;padding:6px 9px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-layer-1,#17181b);border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:8px}
+.dsm-trae-web-login-url:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#5686fe);outline-offset:1px}
+.dsm-trae-web-login-link{font-size:12px;line-height:18px;color:var(--dsw-alias-brand-primary,#5686fe)}
+.dsm-trae-web-login-link:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#5686fe);outline-offset:1px}
+.dsm-trae-web-login-ok{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-success-primary,#22a06b)}
+.dsm-trae-web-login-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#ef4444)}
 ` + seriesLayoutCss('trae')
 
 

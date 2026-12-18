@@ -34,7 +34,7 @@ export const probeRunningTraeApps: RunningProbe = async () => {
       // Windows reports a single `Trae.exe` family whose per-edition names are
       // unverified, so any Trae process blocks every edition rather than risking
       // a rewrite that the still-running app would revert.
-      return /trae/i.test(stdout) ? new Set<TraeEdition>(['cn', 'sg', 'solo', 'solo-sg']) : new Set<TraeEdition>()
+      return /trae/i.test(stdout) ? new Set<TraeEdition>(['cn', 'solo']) : new Set<TraeEdition>()
     }
   } catch {
     // A probe that cannot run must not block a deletion it cannot reason about.
@@ -52,7 +52,7 @@ export const probeRunningTraeApps: RunningProbe = async () => {
  */
 export function traeEditionsInCommands(commands: string, supportDir: string): Set<TraeEdition> {
   const running = new Set<TraeEdition>()
-  const editions = (['cn', 'sg', 'solo', 'solo-sg'] as const)
+  const editions = (['cn', 'solo'] as const)
     .map(edition => ({ edition, name: APP_NAMES[edition] }))
     .sort((a, b) => b.name.length - a.name.length)
   const marker = `${supportDir}/`

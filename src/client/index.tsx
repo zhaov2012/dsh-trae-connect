@@ -53,7 +53,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Stable browser-plugin name. */
-export const name = 'dsh-connect-trae-client'
+export const name = 'dsh-trae-connect-client'
 /**
  * Client services required by the Plugin configuration contribution.
  *
@@ -91,7 +91,7 @@ export const inject = ['slots', 'locale']
  * release them, which is precisely the state that produced
  *
  *   single slot "conversation.input.model.label" already has a registration at
- *   priority 0 (registered by dsh-connect-trae-client)
+ *   priority 0 (registered by dsh-trae-connect-client)
  *
  * — a plugin colliding with ITSELF, not with another plugin.
  *
@@ -173,7 +173,7 @@ function registerSlotEntry(
 ): void {
   const hold: SlotHold = {}
   const fail = (error: unknown): void => {
-    console.error(`[dsh-connect-trae] ${describe} failed to register (host provider unaffected):`, error)
+    console.error(`[dsh-trae-connect] ${describe} failed to register (host provider unaffected):`, error)
   }
   const run = (): (() => void) => {
     releaseSlotEntry(identity, true)
@@ -217,7 +217,7 @@ function registerSlotEntry(
 export function apply(ctx: ClientContext): void {
   try {
     const namespace = 'settings.trae'
-    ctx.effect(() => ctx.locale.register(namespace, { zh, en }), 'dsh-connect-trae: settings copy')
+    ctx.effect(() => ctx.locale.register(namespace, { zh, en }), 'dsh-trae-connect: settings copy')
     const t = ctx.locale.bind(namespace) as TraeUsageCardInjected['t']
 
     // Soft service probe. Property access on an undeclared service THROWS
@@ -273,7 +273,7 @@ export function apply(ctx: ClientContext): void {
      *
      * The scope therefore forwards every read/write to the CURRENT controller:
      * once the mirror lists the trae namespace (any name matching `/trae/i`,
-     * e.g. `dsh-connect-trae` or `include:dsh-connect-trae`), the card lands on
+     * e.g. `dsh-trae-connect` or `include:dsh-trae-connect`), the card lands on
      * the right namespace and re-renders through its own subscription. Before
      * the mirror answers, the scope reports `writable: false` so the card is
      * read-only rather than offering controls that cannot save.
@@ -358,7 +358,7 @@ export function apply(ctx: ClientContext): void {
     // the shell's fallback section instead, silently.
     const traeSettingsId = TRAE_SETTINGS_ID
     const registerSettingsPage = (): void => {
-      registerSlotEntry(ctx, 'settings.section#dsh-connect-trae', 'settings.section', () => {
+      registerSlotEntry(ctx, 'settings.section#dsh-trae-connect', 'settings.section', () => {
         const disposers: Array<() => void> = []
         try {
           disposers.push((ctx.slots as unknown as {
@@ -408,7 +408,7 @@ export function apply(ctx: ClientContext): void {
             }, SettingsSectionIcon)))
           } catch (error: unknown) {
             // A host without the icon slot is not a failure: the page stands.
-            console.error('[dsh-connect-trae] settings nav icon failed to register (page unaffected):', error)
+            console.error('[dsh-trae-connect] settings nav icon failed to register (page unaffected):', error)
           }
         } catch (error: unknown) {
           for (const dispose of disposers) {
@@ -496,13 +496,13 @@ export function apply(ctx: ClientContext): void {
     // means "the row that carries the model picker", which is exactly where
     // `input.right` renders — so a saved profile keeps working with no
     // migration, and the `stats` seat is untouched.
-    registerPointsSlot('conversation.input.right', 'dsh-connect-trae-composer-points', 4, 'composer')
+    registerPointsSlot('conversation.input.right', 'dsh-trae-connect-composer-points', 4, 'composer')
 
     // The ambient dock below the composer card, where the shell renders its own
     // round/step/token pills. `order: 10` places this readout AFTER those pills
     // (the shell's own statistics register at 0), so the shipped figures stay
     // leftmost and the readout reads as an addition rather than a replacement.
-    registerPointsSlot('conversation.composer.dock', 'dsh-connect-trae-stats-points', 10, 'stats')
+    registerPointsSlot('conversation.composer.dock', 'dsh-trae-connect-stats-points', 10, 'stats')
 
     /**
      * The upstream's activity badge in the HOST's model picker (ported from the
@@ -640,9 +640,9 @@ export function apply(ctx: ClientContext): void {
      * {@link syncPanelRegistration} owns. See `panel-switch.ts` for the store
      * that decision rides on.
      */
-    const PANEL_ID = 'dsh-connect-trae'
+    const PANEL_ID = 'dsh-trae-connect'
     const registerPanel = (): Array<() => void> => {
-      registerSlotEntry(ctx, 'sidebar.panellist#dsh-connect-trae', 'sidebar.panellist', () => (ctx.slots as unknown as {
+      registerSlotEntry(ctx, 'sidebar.panellist#dsh-trae-connect', 'sidebar.panellist', () => (ctx.slots as unknown as {
         register(options: { name: string; id: string; order: number; label: () => string; locale: string }, component: unknown): () => void
       }).register({
         name: 'sidebar.panellist',
@@ -667,7 +667,7 @@ export function apply(ctx: ClientContext): void {
       // keeps the existing "flip the switch disposes the row" behaviour without
       // two competing owners of the same entry.
       return [
-        () => { releaseSlotEntry('sidebar.panellist#dsh-connect-trae') },
+        () => { releaseSlotEntry('sidebar.panellist#dsh-trae-connect') },
         () => { releaseSlotEntry(`main#${PANEL_ID}`) },
       ]
     }
@@ -734,7 +734,7 @@ export function apply(ctx: ClientContext): void {
      */
     ctx.effect(
       () => subscribeSidebarPanelWanted(syncPanelRegistration),
-      'dsh-connect-trae: sidebar panel opt-in',
+      'dsh-trae-connect: sidebar panel opt-in',
     )
     // Reconcile once now: the store starts OFF, so this is a no-op until the
     // Host's answer below (or a click on the card) turns it on. Called anyway so
@@ -753,6 +753,6 @@ export function apply(ctx: ClientContext): void {
 
   } catch (error: unknown) {
     // Degrade silently on the page: the host provider still serves models.
-    console.error('[dsh-connect-trae] client card failed to load (host provider unaffected):', error)
+    console.error('[dsh-trae-connect] client card failed to load (host provider unaffected):', error)
   }
 }

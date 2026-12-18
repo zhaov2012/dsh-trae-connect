@@ -9,7 +9,7 @@
  * message — so it belongs in a plain module, the same way `checkin-error.ts`
  * and `request-url.ts` are.
  *
- * @module dsh-connect-trae/client/pool-failure
+ * @module dsh-trae-connect/client/pool-failure
  */
 import type { TraeSettingsKey } from './locales.ts'
 

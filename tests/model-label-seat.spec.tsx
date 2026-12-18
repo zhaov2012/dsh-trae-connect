@@ -42,6 +42,7 @@ import {
   TRAE_MODEL_LABEL_PROVIDERS,
   TraeModelLabel,
 } from '../src/client/TraeModelLabel.tsx'
+import { TRAE_PANELS, panelOfProvider, providerOfPanel } from '../src/region.ts'
 
 const SLOT = 'conversation.input.model.label'
 
@@ -113,12 +114,14 @@ describe('modelLabelSeats', () => {
     expect(seats[0]).not.toHaveProperty('key')
   })
 
-  it('claims one seat PER provider id on a keyed host — including the enterprise one', () => {
+  it('claims one seat PER provider id on a keyed host', () => {
     const seats = modelLabelSeats({ name: SLOT, kind: 'keyed', providerIds: TRAE_MODEL_LABEL_PROVIDERS, priority: MODEL_LABEL_PRIORITY })
-    // Three panels, three ids. `trae-enterprise` is the one most easily
-    // forgotten, and forgetting it means that panel's rows silently fall through
-    // to the host's plain fallback.
-    expect(seats.map(seat => seat.key)).toEqual(['trae', 'trae-enterprise', 'trae-global'])
+    // One panel, one id (CN-only). The count is what matters, not the literal:
+    // a provider the plan omits has its rows fall silently through to the host's
+    // plain fallback, which is the failure this suite exists to catch. So the
+    // plan is compared against the same list it was built from.
+    expect(seats.map(seat => seat.key)).toEqual([...TRAE_MODEL_LABEL_PROVIDERS])
+    expect(seats).toHaveLength(TRAE_MODEL_LABEL_PROVIDERS.length)
     expect(seats.every(seat => seat.priority === MODEL_LABEL_PRIORITY)).toBe(true)
   })
 
@@ -155,17 +158,17 @@ describe('the plan, executed against the real registry', () => {
     expect(slotCore.entriesOfSlot(SLOT)[0]?.component).toBe(TraeModelLabel)
   })
 
-  it('THREE keyed seats coexist with each other and with the host\'s contributor', () => {
+  it('every keyed seat coexists with the host\'s contributor', () => {
     const slotCore = core('keyed')
     slotCore.register({ name: SLOT, priority: 0, key: 'deepseek-official' }, () => 'host')
     expect(() => claim(slotCore)).not.toThrow()
-    // Four cells, four winners: nobody was dropped. This is the property the
-    // whole change is for — under `single` the same registrations would have
-    // been one winner and three silent losses.
+    // One cell per provider id PLUS the host's own: nobody was dropped. This is
+    // the property the whole change is for — under `single` the same
+    // registrations would have been one winner and the rest silent losses.
     const cells = slotCore.entriesOfSlot(SLOT)
-    expect(cells).toHaveLength(4)
+    expect(cells).toHaveLength(TRAE_MODEL_LABEL_PROVIDERS.length + 1)
     expect(cells.map(entry => entry.options.key).sort())
-      .toEqual(['deepseek-official', 'trae', 'trae-enterprise', 'trae-global'])
+      .toEqual(['deepseek-official', ...TRAE_MODEL_LABEL_PROVIDERS].sort())
   })
 
   it('the unkeyed single seat is REFUSED by a keyed host, which is why the kind is read', () => {
@@ -178,7 +181,13 @@ describe('the plan, executed against the real registry', () => {
 
   it('the SECOND keyed seat is REFUSED by a single host, which is why the count is one', () => {
     const slotCore = core('single')
-    const seats = modelLabelSeats({ name: SLOT, kind: 'keyed', providerIds: TRAE_MODEL_LABEL_PROVIDERS, priority: MODEL_LABEL_PRIORITY })
+    // Two seats are stated here rather than derived: the point of the case is
+    // what a single host does with the SECOND one, and a CN-only build derives
+    // exactly one. Deriving would make the assertion vacuous.
+    const seats = [
+      { name: SLOT, key: 'trae', priority: MODEL_LABEL_PRIORITY },
+      { name: SLOT, key: 'trae-other', priority: MODEL_LABEL_PRIORITY },
+    ]
     slotCore.register(seats[0]!, TraeModelLabel)
     expect(() => slotCore.register(seats[1]!, TraeModelLabel))
       .toThrow(/already has a registration/)
@@ -190,7 +199,15 @@ describe('the provider list is the component\'s own', () => {
     // Registration and rendering must agree on "which rows are mine", or a seat
     // is registered for a provider whose rows fall into the foreign branch (and
     // render as the host's plain fallback on a keyed host, invisibly).
-    expect([...TRAE_MODEL_LABEL_PROVIDERS]).toEqual(['trae', 'trae-enterprise', 'trae-global'])
+    // Derived from the panel table, so a panel that is added or retired can never
+    // drift from the seat plan.
+    expect([...TRAE_MODEL_LABEL_PROVIDERS]).toEqual(TRAE_PANELS.map(providerOfPanel))
+    // ...and each of those ids is one `panelOfProvider` knows, which is the
+    // direction the label actually relies on when it decides a row is its own.
+    for (const id of TRAE_MODEL_LABEL_PROVIDERS) {
+      expect(panelOfProvider(id)).toBeDefined()
+    }
+    expect([...TRAE_MODEL_LABEL_PROVIDERS]).toEqual(['trae'])
   })
 })
 
@@ -217,12 +234,12 @@ describe('registerModelLabelSeats', () => {
     // discarded. The ledger keeps those entries forever, the caller believes it
     // failed, and nothing can release them.
     const slotCore = core('single')
-    const seats = modelLabelSeats({
-      name: SLOT,
-      kind: 'keyed',
-      providerIds: TRAE_MODEL_LABEL_PROVIDERS,
-      priority: MODEL_LABEL_PRIORITY,
-    })
+    // Two seats, stated explicitly: the rollback path needs a plan that is
+    // LONGER than a single host can hold, which a CN-only derived plan is not.
+    const seats = [
+      { name: SLOT, key: 'trae', priority: MODEL_LABEL_PRIORITY },
+      { name: SLOT, key: 'trae-other', priority: MODEL_LABEL_PRIORITY },
+    ]
     // Force the shape mismatch a plain `.map()` would produce on a single host.
     expect(() => registerModelLabelSeats(seats, seat => slotCore.register(seat, TraeModelLabel)))
       .toThrow(/already has a registration/)

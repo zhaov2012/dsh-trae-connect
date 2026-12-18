@@ -277,52 +277,73 @@ describe('Trae SOLO protocol', () => {
   })
 })
 
-describe('region-scoped gateways', () => {
+describe('region gateways (CN only)', () => {
   const intlCredential: TraeCredential = {
     accessToken: 'at', userId: 'uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-    expiresAtMs: Date.now() + 1000, edition: 'solo-sg', source: 'desktop',
+    expiresAtMs: Date.now() + 1000, edition: 'solo', source: 'desktop',
   }
 
-  it('routes an international credential to the coresg chat gateway', async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ config_info_list: [
-      { config_name: 'gpt-5.4', display_config: { display_name: 'GPT-5.4' }, model_detail_list: [{ prompt_max_tokens: 240000, max_tokens: 32000 }] },
-    ] }), { status: 200 }))
+  it('refuses a foreign credential without asking ANY gateway', async () => {
+    // The claim under test is a NEGATIVE one, so the fetch spy is the assertion:
+    // a refused credential must not produce a single request. (The previous
+    // version of this case asserted the SG URL; that gateway is gone from the
+    // build, and "no request at all" is the stronger property.)
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('{}', { status: 200 }))
     const client = new TraeSoloUpstreamClient({
       credential: async () => intlCredential,
       identity: async () => identity,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
-    await client.fetchModels()
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://coresg-normal.trae.ai/api/ide/v1/get_detail_param')
+    await expect(client.fetchModels()).rejects.toThrow(/does not serve/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it('routes chat the same way and keeps an explicit baseUrl a pin', async () => {
+  it('refuses chat on a foreign credential and keeps an explicit baseUrl a pin', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('data: event', { status: 200 }))
     const client = new TraeSoloUpstreamClient({
       credential: async () => intlCredential,
       identity: async () => identity,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
-    await client.chatStream(JSON.stringify({ model: 'gpt-5.4', messages: [{ role: 'user', content: 'hi' }] }))
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://coresg-normal.trae.ai/api/agent/v3/llm_utils_chat')
+    // chatStream reports rather than throws, so the refusal arrives as an
+    // `unconfigured` result with the local verdict as its message.
+    await expect(client.chatStream(JSON.stringify({ model: 'gpt-5.4', messages: [{ role: 'user', content: 'hi' }] })))
+      .resolves.toMatchObject({ ok: false, status: 503, kind: 'unconfigured' })
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    // An injected baseUrl does NOT open a bypass: the region guard runs before
+    // the pin is honoured, which is exactly why it is asserted here.
     const pinned = new TraeSoloUpstreamClient({
       credential: async () => intlCredential,
       identity: async () => identity,
       baseUrl: 'https://diagnostic.example',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
-    await pinned.chatStream(JSON.stringify({ model: 'gpt-5.4', messages: [{ role: 'user', content: 'hi' }] }))
-    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://diagnostic.example/api/agent/v3/llm_utils_chat')
+    await expect(pinned.chatStream(JSON.stringify({ model: 'gpt-5.4', messages: [{ role: 'user', content: 'hi' }] })))
+      .resolves.toMatchObject({ ok: false, status: 503 })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('keeps an explicit baseUrl a pin on the CN route', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('data: event', { status: 200 }))
+    const pinned = new TraeSoloUpstreamClient({
+      credential: async () => credential,
+      identity: async () => identity,
+      baseUrl: 'https://diagnostic.example',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    await pinned.chatStream(JSON.stringify({ model: 'glm-5.2', messages: [{ role: 'user', content: 'hi' }] }))
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://diagnostic.example/api/agent/v3/llm_utils_chat')
   })
 })
 
 describe('region-scoped model directory function', () => {
   const intlCredential: TraeCredential = {
     accessToken: 'at', userId: 'uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-    expiresAtMs: Date.now() + 1000, edition: 'solo-sg', source: 'desktop',
+    expiresAtMs: Date.now() + 1000, edition: 'solo', source: 'desktop',
   }
 
-  it('asks the ai gateway for chat-callable functions only, never solo_agent', async () => {
+  it('refuses a foreign credential instead of reading its directory', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ config_info_list: [
       { config_name: 'minimax-m3', display_config: { display_name: 'MiniMax-M3' }, model_detail_list: [{ prompt_max_tokens: 200000, max_tokens: 32000 }] },
     ] }), { status: 200 }))
@@ -331,24 +352,12 @@ describe('region-scoped model directory function', () => {
       identity: async () => identity,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
-    await client.fetchModels()
-    const functions = fetchImpl.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string)['function'])
-    // Issue #19, measured 2026-10-01 on a live SG credential: get_detail_param
-    // happily answers `solo_agent` with a 43-entry roster, but llm_utils_chat
-    // rejects every model sent under it with `code 4011`. Since precedence here
-    // is what the chat call replays, asking it made 8 of the 10 exposed
-    // ai-region models uncallable. `solo_agent_remote` is the callable half
-    // (it serves minimax-m3 / gemini-3.1-pro, which no solo_work_* lists).
-    //
-    // `chat_v3` is joined LAST (issue #19 follow-up): it names configs no other
-    // chat function lists (kimi-k2.7-code, deepseek-v3.2, Dola-Seed-2.0-Code,
-    // …), and being last it can only fill gaps. Put it anywhere but last and it
-    // would win configs the earlier functions serve better.
-    expect(functions).toEqual(['solo_work_remote', 'solo_work_lite', 'solo_agent_remote', 'chat_v3'])
-    expect(functions).not.toContain('solo_agent')
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://coresg-normal.trae.ai/api/ide/v1/get_detail_param')
-    // chat_v3 must stay behind every function that can serve a shared config.
-    expect(functions.indexOf('chat_v3')).toBe(functions.length - 1)
+    // Issue #19 and its follow-up were both about WHICH functions the SG
+    // gateway should be asked. That gateway is no longer reachable from this
+    // build at all, so the property that survives is the guard itself: a
+    // foreign credential is refused before a single directory request.
+    await expect(client.fetchModels()).rejects.toThrow(/does not serve/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('asks every CN directory function, remote variant first', async () => {
@@ -372,11 +381,6 @@ describe('region-scoped model directory function', () => {
 })
 
 describe('multi-function directory union (glm-5.3 regression, issue #7)', () => {
-  const intlCredentialSg: TraeCredential = {
-    accessToken: 'at', userId: 'uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-    expiresAtMs: Date.now() + 1000, edition: 'solo-sg', source: 'desktop',
-  }
-
   /** A gateway answering solo_work_remote with an extra config the lite function lacks. */
   function stubDirectory(): ReturnType<typeof vi.fn> {
     return vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
@@ -417,27 +421,27 @@ describe('multi-function directory union (glm-5.3 regression, issue #7)', () => 
     await expect(client.fetchModels()).resolves.toMatchObject([{ id: 'glm-5.2', function: 'solo_work_lite' }])
   })
 
-  it('the ai region asks the two IDE functions, then Remote, then chat_v3', async () => {
+  it('asks the CN functions in priority order and never solo_agent', async () => {
     const fetchImpl = stubDirectory()
-    const client = new TraeSoloUpstreamClient({ credential: async () => intlCredentialSg, identity: async () => identity, fetchImpl: fetchImpl as unknown as typeof fetch })
+    const client = new TraeSoloUpstreamClient({ credential: async () => credential, identity: async () => identity, fetchImpl: fetchImpl as unknown as typeof fetch })
     await client.fetchModels()
     const functions = fetchImpl.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string)['function'])
     // Scope is what the chat call replays, so `solo_agent` (a roster function
     // that answers 4011 for every model) must not appear at all, and
     // `solo_agent_remote` comes after the two IDE functions so a config they
     // both list keeps the IDE function that serves it without the Remote plan
-    // gate. (chat_v3's own placement is asserted by the next case.)
+    // gate.
     expect(functions.slice(0, 3)).toEqual(['solo_work_remote', 'solo_work_lite', 'solo_agent_remote'])
     expect(functions).not.toContain('solo_agent')
   })
 
-  it('the ai region joins chat_v3 last, so it can only fill gaps', async () => {
+  it('joins chat_v3 last, so it can only fill gaps', async () => {
     const fetchImpl = stubDirectory()
-    const client = new TraeSoloUpstreamClient({ credential: async () => intlCredentialSg, identity: async () => identity, fetchImpl: fetchImpl as unknown as typeof fetch })
+    const client = new TraeSoloUpstreamClient({ credential: async () => credential, identity: async () => identity, fetchImpl: fetchImpl as unknown as typeof fetch })
     await client.fetchModels()
     const functions = fetchImpl.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string)['function'])
-    expect(functions).toEqual(['solo_work_remote', 'solo_work_lite', 'solo_agent_remote', 'chat_v3'])
-    expect(functions.indexOf('chat_v3')).toBe(functions.length - 1)
+    expect(functions).toEqual(['solo_work_remote', 'solo_work_lite', 'solo_agent_remote', 'chat_v3', 'solo_coder'])
+    expect(functions.indexOf('chat_v3')).toBe(functions.length - 2)
   })
 
   it('an explicit body function wins over the default chat function', () => {

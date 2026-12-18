@@ -309,7 +309,7 @@ function reportTruncatedToolCall(
   const consequence = decided.defect === undefined
     ? 'the turn ends on the output limit'
     : 'the incomplete call is dropped instead of failing the turn'
-  log?.(`dsh-connect-trae: ${cause} while a tool call was still open; reporting length so ${consequence}`, {
+  log?.(`dsh-trae-connect: ${cause} while a tool call was still open; reporting length so ${consequence}`, {
     model,
     finishReason: decided.reason,
     upstreamFinishReason: upstreamReason ?? null,
@@ -400,7 +400,7 @@ function bridgeTraeSource(
           // attached NO cache pool to this request — which is exactly the
           // condition that makes a 0% cache rate correct rather than a bug.
           if (decoded.promptCachePoolRecord !== undefined || decoded.pipeline !== undefined) {
-            log?.('dsh-connect-trae: upstream request diagnostics', {
+            log?.('dsh-trae-connect: upstream request diagnostics', {
               model,
               promptCachePoolRecord: decoded.promptCachePoolRecord,
               pipeline: decoded.pipeline,

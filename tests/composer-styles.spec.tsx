@@ -100,7 +100,7 @@ describe('the composer readout injects its own stylesheet', () => {
     stubRoute()
     render(<ComposerPoints t={t} provider="trae" region="cn" />)
     render(<ComposerPoints t={t} provider="trae" region="cn" />)
-    const tags = document.querySelectorAll('style[data-plugin-css="dsh-connect-trae/composer-points.css"]')
+    const tags = document.querySelectorAll('style[data-plugin-css="dsh-trae-connect/composer-points.css"]')
     expect(tags).toHaveLength(1)
     expect(tags[0]?.textContent).toBe(COMPOSER_POINTS_CSS)
   })

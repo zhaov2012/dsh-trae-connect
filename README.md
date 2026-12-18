@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/assets/dsh-connect-trae-usage-card.png" width="860" alt="dsh-connect-trae settings panel" />
+  <img src="docs/assets/dsh-connect-trae-usage-card.png" width="860" alt="dsh-trae-connect settings panel" />
 </p>
 
 > 本文与配图中的账号名、额度与时间**均为演示数据**（`demo-*`），不含任何真实账号信息。
 
-<h1 align="center">dsh-connect-trae</h1>
+<h1 align="center">dsh-trae-connect</h1>
 
 <p align="center"><b>把本机登录的 Trae 模型接入 DeepSeek Harness，并提供用量/积分概览与每日签到领取。</b></p>
 
@@ -14,19 +14,21 @@
   <a href="#工作原理">工作原理</a> ·
   <a href="#模型覆盖范围">模型覆盖范围</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="https://github.com/dingminhua/dsh-connect-trae/issues">问题反馈</a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/issues">问题反馈</a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-connect-trae"><img src="https://img.shields.io/npm/v/dsh-connect-trae?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/dsh-connect-trae"><img src="https://img.shields.io/npm/d18m/dsh-connect-trae?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-trae/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/dsh-connect-trae/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/dsh-connect-trae?style=flat-square" alt="MIT license"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-trae/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/dsh-connect-trae?style=flat-square" alt="GitHub stars"></a>
-  <a href="https://dshfind.com/plugins/dingminhua/dsh-connect-trae"><img src="https://dshfind.com/api/badge/dingminhua/dsh-connect-trae" alt="dshfind plugin"></a>
+  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/v/dsh-trae-connect?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/d18m/dsh-trae-connect?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhaov2012/dsh-trae-connect/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/zhaov2012/dsh-trae-connect?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/stargazers"><img src="https://img.shields.io/github/stars/zhaov2012/dsh-trae-connect?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://dshfind.com/plugins/zhaov2012/dsh-trae-connect"><img src="https://dshfind.com/api/badge/zhaov2012/dsh-trae-connect" alt="dshfind plugin"></a>
 </p>
 
-一个独立的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle 插件。它把本机已登录的 Trae 账号（**国内版、企业版与国际版均支持**）接到 DSH 的模型选择器：模型负责生成结构化工具调用，`bash` / `read` / `write` / `edit` 等工具由 DSH 本地执行；同时提供用量概览（国内版 Work/通用积分、企业版租户额度、国际版订阅状态）、每日签到领取与模型管理界面。**国内版、企业版与国际版是三个并行的供应商（`trae` / `trae-enterprise` / `trae-global`），可同时使用**；插件设置页（**设置 → Trae**，侧边栏导航里的独立一页）以 tab 区分三者，方便统一管理。
+一个独立的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle 插件。它把 Trae 账号接到 DSH 的模型选择器：模型负责生成结构化工具调用，`bash` / `read` / `write` / `edit` 等工具由 DSH 本地执行；同时提供用量概览（Work 积分与通用积分）、每日签到领取与模型管理界面。**本版本只接入 Trae 国内版**（供应商 id `trae`）。账号来源有三条：TRAE 桌面端的 `storage.json`、Trae CLI 写的裸 JWT，以及**不装桌面端也能用的网页登录**（见[网页登录与 CLI](#网页登录与-cli)）。插件设置页（**设置 → Trae**，侧边栏导航里的独立一页）与卡片都在这一路供应商上工作。
+
+> **关于企业版与国际版。** 4.20.0 之前本插件同时接入 `trae-enterprise`（企业租户额度）与 `trae-global`（新加坡区订阅制），三路 provider 并存。本版按使用场景把这两路**整条移除**：账号探测、目录拉取、回环 shim、面板 tab、勾选与文案都不再涉及它们。已有的国内版凭据、模型勾选、上下文预算与账号池设置原样保留。
 
 **支持 macOS、Windows 与 Linux**：CI 在 `ubuntu-latest` 与 `windows-latest` 上跑完整 typecheck / 测试 / 构建；Windows 侧的目录探测、应用版本头与锁行为均有针对性处理，详见 [Windows 说明](#windows-说明)。
 
@@ -41,49 +43,47 @@
 
 ## 功能特性
 
-- **三供应商并行接入** —— 国内版注册为 DSH 的 `trae` provider（`DeepSeek-V4-Flash`、`DeepSeek-V4-Pro` 等），企业版注册为 `trae-enterprise`，国际版注册为 `trae-global`（Gemini / GPT / MiniMax 阵容），**三边模型同时出现在 DSH 模型选择器里**：不同会话可以各选一边，互不干扰。
-- **企业版是独立计费通道，不是国内版的别名** —— 同一张 CN 凭据若属于 `tob_online` 租户，会被**两个**网关同时服务：消费池（扣个人积分）与租户池（扣企业额度）。同一模型、两种付费方，所以「谁付钱」由你显式选，插件不替你猜。`trae` 永不碰企业网关；`trae-enterprise` **不回落**，被拒绝就如实报错，不会悄悄改用个人额度重跑。企业版**默认关闭**——纯个人账号用不了企业池，默认放开等于塞一条一用就失败的 provider。
-- **可单独关闭任一面板** —— 三个 tab 各带一个勾选（国内版与国际版默认勾选，企业版默认不勾）：取消勾选即把该面板的供应商**整个从 DSH 模型选择器撤掉**（不是只藏起 tab），并且不再发起任何请求；重新勾选即恢复，账号、目录、勾选与上下文预算全部保留。用不到国际版就把国际版关掉即可。
-- **设置页 tab 切换** —— 设置页顶部为「国内版 / 企业版 / 国际版」三个 tab，各含独立的账号选择、用量概览与模型管理；每个 tab 的账号、目录、勾选与未保存草稿完全隔离——在一个 tab 里切账号或刷新模型，不会触碰另一边的运行时目录与会话。国内版与企业版共用同一份 CN 凭据池，但**各有各的账号绑定与模型勾选**：两个池的名录并不相同（`DeepSeek-V4.1-Flash` 只有企业池列），所以勾选互不覆盖。
+- **一路供应商，接国内版** —— 注册为 DSH 的 `trae` provider（`DeepSeek-V4-Flash`、`DeepSeek-V4-Pro`、`GLM-5.3`、`Kimi-K3` 等 SOLO 通道阵容）。设置页（**设置 → Trae**）与输入框读数都只服务这一路。
+- **可整体关闭** —— 页签旁一个勾选（默认勾上）：取消勾选即把 `trae` 这个供应商**整个从 DSH 模型选择器撤掉**（不是只藏起页签），并且不再发起任何请求；重新勾选即恢复，账号、目录、勾选与上下文预算全部保留。
+- **设置页与卡片同构** —— 设置页顶部是这一路供应商的页签，下面是独立的账号选择、用量概览与模型管理；卡片里则是同一套内容的紧凑版。两处读同一份设置，改哪边都一样。
 - **卡片内再按「账号 / 模型 / 诊断」分栏**（学自同族 `dsh-connect-workbuddy`）—— 上面那排地区是**作用域**（这张卡片讲的是哪个供应商），这一排是同一张卡片里的**分栏**：账号栏管「谁在服务、还剩多少、签到与账号池」，模型栏管「勾哪些模型、图片输入、上下文预算、保存」，诊断栏只读地列出面板名、供应商 id、服务账号、两种令牌到期时间、目录/已启用模型数、账号池与签到支持与否，以及本面板最近一次报错的**原文**。**4.4.7 起诊断栏还多一行「损坏副本留存」**：读不出来、因此被改名留存的账号副本会在这里被点名（连同它曾经保存了几个账号）——被顶掉的账号「去哪了」这个问题，从此不用再去 `~/.dsh` 里翻文件名；未登录那一屏也会显示同一条通知，因为账号消失之后用户落地的正是那一屏。分栏的理由是**提交语义不同**：账号改动点一下即生效，模型改动是草稿、必须点「保存」——一列长页会把保存按钮放到离它要保存的东西三屏之外。切栏不重新拉取、不丢未保存的模型草稿、账号池日志也不重建；未登录时不出分栏，那一屏说明不会被看不见的 tab 藏起来。**模型栏把所有模型一次性铺开，没有内层滚动条**——不再是一个套在滚动页面里的小窗口，唯一滚动的就是卡片自己那一页。
-- **账号池：自动选号 + 失败换号（默认关闭）** —— 本机读完几个账号后，「该用谁的额度」可以交给插件按规则排序：**先排除不可用的**（凭据被拒、套餐不覆盖、账号已不存在、限流未到重试时间、额度耗尽），再在可用账号里**优先快到期的那点额度**（与其放着过期，不如先花掉），最后才比总额、token 新鲜度，并以账号 id 兜底成**全序**（同样的输入永远得到同样的顺序，不会在两行之间来回抖）。三个面板**各有各的池**：国内版与企业版共用同一份 CN 凭据，但企业版只挑租户账号、国内版不会漂到租户号上。开着池时，发请求前先按上面的顺序选中一个账号，并且**真实请求失败会换下一个账号重试（最多 3 个）**——只有账号级失败才换（`401` 凭据被拒、额度耗尽、限流、上游 5xx）；模型 id 写错、请求本身不合法**不换号**，因为那不是账号的问题，换号只会把同一个错误烧两遍、还冤枉一个没机会服务的账号。换号失败的真相会写进池的探针记录，下一次排序直接把它排到后面，而每一次结论都能在卡片上看到：`可用` / `限流` / `额度耗尽` / `凭据被拒` / `套餐不覆盖` / `上游不提供` / `本次未测出`，以及「什么时候可以重试」。**关掉池就回到严格绑定**，不会有任何残留 override。卡片里的「全部测速」会把每个成员按目标模型各测一次，结果**边跑边显示**（一行一个答案，不等整批跑完），并落盘成下次排序的依据。
+- **账号池：自动选号 + 失败换号（默认关闭）** —— 本机读完几个账号后，「该用谁的额度」可以交给插件按规则排序：**先排除不可用的**（凭据被拒、套餐不覆盖、账号已不存在、限流未到重试时间、额度耗尽），再在可用账号里**优先快到期的那点额度**（与其放着过期，不如先花掉），最后才比总额、token 新鲜度，并以账号 id 兜底成**全序**（同样的输入永远得到同样的顺序，不会在两行之间来回抖）。开着池时，发请求前先按上面的顺序选中一个账号，并且**真实请求失败会换下一个账号重试（最多 3 个）**——只有账号级失败才换（`401` 凭据被拒、额度耗尽、限流、上游 5xx）；模型 id 写错、请求本身不合法**不换号**，因为那不是账号的问题，换号只会把同一个错误烧两遍、还冤枉一个没机会服务的账号。换号失败的真相会写进池的探针记录，下一次排序直接把它排到后面，而每一次结论都能在卡片上看到：`可用` / `限流` / `额度耗尽` / `凭据被拒` / `套餐不覆盖` / `上游不提供` / `本次未测出`，以及「什么时候可以重试」。**关掉池就回到严格绑定**，不会有任何残留 override。卡片里的「全部测速」会把每个成员按目标模型各测一次，结果**边跑边显示**（一行一个答案，不等整批跑完），并落盘成下次排序的依据。
 
   > 池是**显式选择**：默认关闭。它不会替你在没打开池的情况下换账号——「换账号等于换人计费」，所以这件事只能由你点头。池打开后卡片会明确写出**当前是谁在付费**（Host 报告的是「下一个真正发送请求的账号」，不是保存的那个绑定）。
 
 - **倍率内嵌模型名** —— 模型名称按 Trae 自身菜单的格式显示积分倍率（如 `GLM-5.2 · x0.79`），倍率随目录刷新更新。
-- **活动优惠徽标** —— Trae 把促销规则发在目录里（`activity_discount`：折扣比例、原价、闲时时段与时区），插件按**当前时钟**判定后，在模型名旁边画一枚胶囊：`5 折` / `闲时 5 折` / `限时 5 折`，悬停写明原价、现价与时段。判定放在**渲染时刻**而不是解析时刻，所以夜间折扣不会在第二天早上继续挂着；上游说「此刻没打折」就不画，**不从倍率反推**，也不给没有结束时间的活动编「限时」。这是纯提示：不改请求、不改计费，国际区（订阅制）没有这项数据因此不显示。详见 [docs/PROMO_BADGE.md](docs/PROMO_BADGE.md)。**同一枚胶囊也画在 DSH 的模型选择器里**（宿主 `conversation.input.model.label` 插槽），挑模型时就能看见——毕竟徽标画在设置卡片里时，你已经选完了。选择器里**倍率只出现一次**：名字里已有的目录倍率会被拆出来，有折扣时换成**折后价**（与卡片同一套时钟判定，同一份数据），打开选择器不会额外触发上游读。**现在本插件也发布自己的选择器徽标**：通过 `LlmModelInfo.badge` 把**此刻正在跑的促销**交出去（`5 折` / `闲时 5 折` / `限时 5 折`），与卡片上是同一份数据、同一个判定。时钟在宿主重建目录的那一刻（`listModels()`）读，所以窗口一关就不会再挂在那儿；整个目录只取一次时间。选择器的标签槽是 `single`，赢家替**所有** provider 的行画；插件不发布 `badge`，一旦别的插件占了那格，本插件的行就什么装饰都没有。
+- **活动优惠徽标** —— Trae 把促销规则发在目录里（`activity_discount`：折扣比例、原价、闲时时段与时区），插件按**当前时钟**判定后，在模型名旁边画一枚胶囊：`5 折` / `闲时 5 折` / `限时 5 折`，悬停写明原价、现价与时段。判定放在**渲染时刻**而不是解析时刻，所以夜间折扣不会在第二天早上继续挂着；上游说「此刻没打折」就不画，**不从倍率反推**，也不给没有结束时间的活动编「限时」。这是纯提示：不改请求、不改计费。详见 [docs/PROMO_BADGE.md](docs/PROMO_BADGE.md)。**同一枚胶囊也画在 DSH 的模型选择器里**（宿主 `conversation.input.model.label` 插槽），挑模型时就能看见——毕竟徽标画在设置卡片里时，你已经选完了。选择器里**倍率只出现一次**：名字里已有的目录倍率会被拆出来，有折扣时换成**折后价**（与卡片同一套时钟判定，同一份数据），打开选择器不会额外触发上游读。**现在本插件也发布自己的选择器徽标**：通过 `LlmModelInfo.badge` 把**此刻正在跑的促销**交出去（`5 折` / `闲时 5 折` / `限时 5 折`），与卡片上是同一份数据、同一个判定。时钟在宿主重建目录的那一刻（`listModels()`）读，所以窗口一关就不会再挂在那儿；整个目录只取一次时间。选择器的标签槽是 `single`，赢家替**所有** provider 的行画；插件不发布 `badge`，一旦别的插件占了那格，本插件的行就什么装饰都没有。
 - **DSH 本地工具循环** —— 通过 Trae `llm_utils_chat` 获取待执行的结构化 `tool_calls`，交由 DSH 自带的本地工具执行，再将工具结果回传模型。
 - **文生图（`trae_draw_image`）** —— 把登录账号的 Trae 文生图能力接进会话：模型画一张图，插件把**图片字节一起取回来**、写进会话目录再显示给你。**默认关闭、按面板单独开**——生图真实消耗积分（实测 CN 个人版 `1920x1920` 一张约 8.8），所以它和识图那种「让不让看图」的开关不同，只能由你点头。协议、尺寸边界、取图那两步，以及为什么「取图」那条 GET 其实是又一次生成，见下方「[文生图](#文生图trae_draw_image)」。
-- **国内国际双区域自动识别** —— 自动发现 Trae CN / TRAE SOLO CN / Trae / TRAE SOLO 四个本地安装的登录账号；区域由凭证自带的 `userRegion` 声明自动判定（host 后缀与 edition 标签兜底），无需手动指定。**美国区（`userRegion: "US"` / `*.traeapi.us`）目前「识别但不接入」**：插件不会把 US 凭据当成新加坡区发出去，而会在账号面板明确写「美国区（US）暂不支持」并点名账号，同时说明重新登录不会改变结果（issue #66）。
-- **目录与勾选按面板隔离** —— 三个面板各一套模型目录、勾选、图片开关与上下文预算，各自读各自的槽位。名录从**该面板所钉的那条网关**读取——原本钉在企业池的客户端去读消费池名录，会永远发现不了自己池的独占模型。
-- **企业面板会列出租户自配的模型** —— 企业租户可以在 Trae 企业控制台配置自己的模型，这类行（`config_source: 2`）不在企业侧的 Remote 目录里，过去在插件里完全看不见，现在会出现在企业面板与 DSH 选择器里。**它们目前还调不通**：这批模型是客户端直连（`use_remote_service: false`、自带 `base_url`），插件没有对应传输通道，选中后调用会如实报错（`4001` → 该 SOLO function 不提供此模型），不会静默失败或假装成功。计费属租户池，所以**只在企业面板出现**，国内版与国际版不受影响——那两个面板本来也只读消费网关的名录。
+- **账号自动发现** —— 自动发现 Trae CN / TRAE SOLO CN 两个本地安装的登录账号；区域由凭证自带的 `userRegion` 声明自动判定（host 后缀与 edition 标签兜底），无需手动指定。**美国区（`userRegion: "US"` / `*.traeapi.us`）目前「识别但不接入」**：插件不会把 US 凭据当成国内区发出去，而会在账号面板明确写「美国区（US）暂不支持」并点名账号，同时说明重新登录不会改变结果（issue #66）。
+- **目录与勾选只有一套** —— 一份模型目录、一份勾选、一份图片开关与上下文预算。名录从国内区那条消费网关读取。
 - **识图能力跟随 Trae 自身的标注** —— Trae 把某个模型标为 `multimodal` 时，插件直接按多模态对外声明，无需你在卡片上逐一手勾（issue #16）。判据是「**你手动勾选的 ∪ Trae 标注多模态的**」：Trae 明确标 `false` 或未标注的模型保持纯文本，你可以照旧手动为它们打开图片输入。卡片上被自动开启的那一行显示为已勾选且只读，并说明原因。详见下方「图片输入（识图）」。
 - **账号池可固定到手动选号** —— 账号池设置里的「自动选择账号」默认开启；关闭并保存后，插件只使用已绑定账号，失败也不会换号。此时打开输入框旁的积分窗口，直接点击账号行即可切换；选择后写入当前地区的绑定账号，下一次请求即生效。账号池的成员、测速与签到功能仍可独立使用。
-- **多账号切换** —— 支持重新读取 Token 列表并选择账号；Token 不写入 DSH 设置。**你的选择会被记住并长期生效**：插件不会因为某个账号额度用尽、或检测到另一个可用账号就自作主张替你切换（换账号意味着换人计费）——唯一的例外是你**亲自打开**的账号池（见下一条），那是一个显式选择，而不是插件的自作主张。所以当绑定的账号额度耗尽时，卡片会**明确告诉你**，并把本机其他还有额度的账号连同其可用积分数列出来，由你一键切换——而不是让面板一直空着、也不自动把你切走。「刷新账号与 Token」每次都会回报结果（找到几个账号、当前仍绑定谁），不会再「点了没反应」。下拉里显示的是产品名（`Trae` / `TRAE SOLO` / 国际版），便于分辨凭据来自哪个安装。
-- **账号导入 / 导出** —— 不用再为了用第二个账号而把凭据手工写进默认路径、顶掉上一个。在卡片账号区的「导入 / 导出账号」里：**导出**勾选若干账号下载一份 JSON；**导入**选择文件后先看**脱敏预览**（只显示账号标识与「是否有 Token」，不含凭据本身）再勾选导入。文件格式与同族 `dsh-connect-workbuddy` **互通**，两边导出的文件可以互相导入。导入按账号去重（同一账号再导入即覆盖更新），**认不出所属区域或因缺 Token 的记录会被跳过并计数**——国内版与国际版是两条并行计费通道，跨区导入会导致跨区计费，所以这里只认同能**正向识别**的区域（企业版共用 CN 凭据池，不构成第三条导入通道）。导出文件里是**有效 Token，请当作密码保管**。（issue #37）
-- **只读用量与模型管理** —— 国内版查看 Work 积分与通用积分，国际版查看订阅/试用状态；刷新/启用 Trae 模型；只读查询不消耗额度。
+- **多账号切换** —— 支持重新读取 Token 列表并选择账号；Token 不写入 DSH 设置。**你的选择会被记住并长期生效**：插件不会因为某个账号额度用尽、或检测到另一个可用账号就自作主张替你切换（换账号意味着换人计费）——唯一的例外是你**亲自打开**的账号池（见下一条），那是一个显式选择，而不是插件的自作主张。所以当绑定的账号额度耗尽时，卡片会**明确告诉你**，并把本机其他还有额度的账号连同其可用积分数列出来，由你一键切换——而不是让面板一直空着、也不自动把你切走。「刷新账号与 Token」每次都会回报结果（找到几个账号、当前仍绑定谁），不会再「点了没反应」。下拉里显示的是产品名（`Trae` / `TRAE SOLO`），便于分辨凭据来自哪个安装。
+- **账号导入 / 导出** —— 不用再为了用第二个账号而把凭据手工写进默认路径、顶掉上一个。在卡片账号区的「导入 / 导出账号」里：**导出**勾选若干账号下载一份 JSON；**导入**选择文件后先看**脱敏预览**（只显示账号标识与「是否有 Token」，不含凭据本身）再勾选导入。文件格式与同族 `dsh-connect-workbuddy` **互通**，两边导出的文件可以互相导入。导入按账号去重（同一账号再导入即覆盖更新），**认不出所属区域或因缺 Token 的记录会被跳过并计数**——只认同能**正向识别**为国内区的记录；新加坡区与美国区的记录导入后也用不了，与其悄悄收下不如当场说清。导出文件里是**有效 Token，请当作密码保管**。（issue #37）
+- **只读用量与模型管理** —— 查看 Work 积分与通用积分；刷新/启用 Trae 模型；只读查询不消耗额度。
 - **每个模型的思考强度可选，默认档不再显示成 `Default`** —— Trae 的目录一直在发布每个模型自己的默认档，插件也一直解析进了目录，但**从没报给 DSH**，所以模型选择器只能说 `Default`：既看不出这个模型会跑哪一档，也没法固定成别的档。现在适配器把默认档报上去，宿主会把它物化进每一个没有指名档位的请求，模型栏里每个声明了档位的模型都多一个下拉，第一项写的正是**它实际会跑的档**（例如「默认（high）」）。取值优先级是**你选的 > 上游默认 > 该模型自己的中档**；选「默认」是把这个键**删掉**，而不是存一个恰好等于今天默认值的档（后者看着一样，却把选择钉死了，上游改默认时就不再跟随）。保存的档位若已被目录撤回，会被忽略而不是发出去——发出去会被宿主以 `UNSUPPORTED_REASONING_EFFORT` 拒掉。不选任何东西时行为与之前完全一致。
-- **积分临近到期会提醒** —— 剩余额度只回答「还有多少」，回答不了「**哪一笔先到期**」；提醒条按到期紧迫程度逐级加重（**7 天 → 24 小时 → 已过期**），写明金额、套餐数和最早到期时间，避免只盯总额时悄悄丢掉最先到期的额度。国内版在用量页与输入框积分面板两处都显示（国际版是订阅制，没有逐包到期数据）。
+- **积分临近到期会提醒** —— 剩余额度只回答「还有多少」，回答不了「**哪一笔先到期**」；提醒条按到期紧迫程度逐级加重（**7 天 → 24 小时 → 已过期**），写明金额、套餐数和最早到期时间，避免只盯总额时悄悄丢掉最先到期的额度。用量页与输入框积分面板两处都显示。
 - **一键测试启用模型** —— 给**已启用**的每个模型发一条最小消息（一句 `ping`、不带工具），逐个告诉你能不能真的应答：**可用** / **需要更高档位**（Trae `1005`，你的套餐不覆盖）/ **上游不提供**（`4001`，SOLO 通道没有这个模型）/ **被限流**（`4011`，Trae 限了这条通道）/ **登录凭据被拒** / **本次未测出**。最后一项是一等公民：超时、断连、代理、5xx **一律不算「不可用」**——只有上游明确的拒绝才算负面结论。**这是插件里唯一消耗额度的操作**（签到改变的是账号状态，不消耗），只在你点击时运行，结果只留在当前会话里不写入设置。
   > `4011` 是**限流**不是「模型不可用」（issue #33 实测）：它额度耗尽走的是另一个码 `4008`，所以「额度还有很多却报 4011」两句话可以同时成立。被限流的模型**等你一会儿再试**即可，不要删。`4017`（Trae 风控临时限制账号）与 `4011` 同归**被限流**，同样会冷却等待；而 `4008` 是**额度耗尽**——开着账号池时会直接换下一个账号，关掉池则如实报错。
 - **一键测试所有模型** —— 同一套探测，作用于当前 region 的**全部可见模型**（不限于已启用的）。想知道「没启用的那些到底还能不能用」时用它——比如套餐降级后，或 Trae 调整了模型阵容之后。
-- **每日签到领取（逐账号）** —— 国内版**每个账号行各有一个签到按钮**，当日奖励直接写在按钮上（`签到 +150`）；该账号当天已领显示「已领取」并禁用，**本机今日名额已被别的账号用掉**时显示「本机已签」并禁用——如实区分「这个账号领了」和「这台设备领过了」，绝不把后者说成「已领取」。这是插件里**唯一会改变账号状态**的操作，由你主动点击触发；一次点击只针对该行账号、只发一次请求。Trae 的签到按「**每台设备每天一次**」计（换账号不会重置当天名额），所以逐账号签到始终是主路径。账号池里另有一个「全部签到」，它**不是**把同一件事盲目重复：一旦上游回 `9095`（本机今日已领），整批立刻停止并把剩余账号如实标成「本机已签」，产出的是真相而不是一排假失败。国际版没有签到活动，因此不显示该按钮。
-- **输入框读数** —— 在输入框工具栏（「专家」与模型选择器之间）显示一块可点击读数，默认每 5 分钟自动刷新（间隔可调，见下一条）。**两个区域都显示，但显示的东西不同，这是数据决定的**：国内版是积分制，显示「Trae CN · <通用积分>」；国际版是订阅制，它的用量文档里根本没有积分字段，所以显示「Trae 国际版 · <套餐>」（如 `Pro` / `Free`）。**整块可点击**，弹出浮层显示一张**表格**：本区域**每个账号一行**，国内版列**通用积分**、国际版列**套餐**，**点行即可切换账号**（写入与卡片相同的 `accounts` 字段、合并时不丢掉另一个区域的选择）。**表格里带圆点的那一行，就是工具栏上那个数**——同一个账号的余额不许在屏幕上出现两个值（4.18.7 起：这一行不再另读一份余额，直接用工具栏那个数；**打开浮层会重读用量文档**，于是两处取自同一时刻）。**账号池开着时这一行不提供切换**：池挑计费账号，点行写下的绑定并不决定谁计费，那个按钮按下去什么也改不了，所以不画，改为在浮层底部写明「账号池正在挑选计费账号」。浮层右上角是**「刷新」与「设置」两个控件**（4.9.0 起「设置」改指设置面板；中途曾以为做不到而删掉，是错的——宿主确实没有 id 定向的服务，但设置面板把自己的 store 座位钉在注册声明上，`slots.entries('sidebar.settings')[0].store.create().actions.openSection(id)` 是真实可用的路径，宿主自己的测试就是这么驱动的）。按「刷新」时图标会转，直到这批探测结束——它是串行跑的，最慢的账号决定什么时候结束。**「刷新」**把账号池里勾选的成员逐个问一遍「能不能应答」（走账号池那条 `action=test` 路由，与账号池分栏里的测试是同一个动作），结果直接报在浮层底部：`账号池已测 · 2 of 2 可应答`。**这个按钮有两件事标签说不出来，都写在悬停提示与结果行里**：它测的是**账号池里勾选的成员**，不是你眼前这张表里的每个账号；而且它是**插件里唯一消耗额度**的按钮（每个成员一条最小 `ping`）——一个光秃秃的「刷新」读起来是免费的，所以工具提示必须留着看。要改配置就去「设置 → Trae」：那是本插件唯一一处配置界面。积分本身不需要刷新按钮：**打开浮层、切换账号、每个刷新间隔**都会重新读一次，所以那个按钮被换掉而不是并排加进来。（打开浮层重读的是**用量文档**与逐账号余额两处，因此工具栏上的数也在那一刻变新。）**只在当前会话选中的模型属于本插件时出现**——选其它供应商的模型时整块不渲染。这样两个连接器插件不会争同一个位置（侧边栏底部是共享的根级行，输入框工具栏是按会话、按供应商的）。
+- **每日签到领取（逐账号）** —— 国内版**每个账号行各有一个签到按钮**，当日奖励直接写在按钮上（`签到 +150`）；该账号当天已领显示「已领取」并禁用，**本机今日名额已被别的账号用掉**时显示「本机已签」并禁用——如实区分「这个账号领了」和「这台设备领过了」，绝不把后者说成「已领取」。这是插件里**唯一会改变账号状态**的操作，由你主动点击触发；一次点击只针对该行账号、只发一次请求。Trae 的签到按「**每台设备每天一次**」计（换账号不会重置当天名额），所以逐账号签到始终是主路径。账号池里另有一个「全部签到」，它**不是**把同一件事盲目重复：一旦上游回 `9095`（本机今日已领），整批立刻停止并把剩余账号如实标成「本机已签」，产出的是真相而不是一排假失败。
+- **输入框读数** —— 在输入框工具栏（「专家」与模型选择器之间）显示一块可点击读数，默认每 5 分钟自动刷新（间隔可调，见下一条）。显示「Trae CN · <通用积分>」——国内版是积分制，它的用量文档里就是积分字段，读数直接取那个数。**整块可点击**，弹出浮层显示一张**表格**：每个账号一行，列**通用积分**，**点行即可切换账号**（写入与卡片相同的 `accounts` 字段）。**表格里带圆点的那一行，就是工具栏上那个数**——同一个账号的余额不许在屏幕上出现两个值（4.18.7 起：这一行不再另读一份余额，直接用工具栏那个数；**打开浮层会重读用量文档**，于是两处取自同一时刻）。**账号池开着时这一行不提供切换**：池挑计费账号，点行写下的绑定并不决定谁计费，那个按钮按下去什么也改不了，所以不画，改为在浮层底部写明「账号池正在挑选计费账号」。浮层右上角是**「刷新」与「设置」两个控件**（4.9.0 起「设置」改指设置面板；中途曾以为做不到而删掉，是错的——宿主确实没有 id 定向的服务，但设置面板把自己的 store 座位钉在注册声明上，`slots.entries('sidebar.settings')[0].store.create().actions.openSection(id)` 是真实可用的路径，宿主自己的测试就是这么驱动的）。按「刷新」时图标会转，直到这批探测结束——它是串行跑的，最慢的账号决定什么时候结束。**「刷新」**把账号池里勾选的成员逐个问一遍「能不能应答」（走账号池那条 `action=test` 路由，与账号池分栏里的测试是同一个动作），结果直接报在浮层底部：`账号池已测 · 2 of 2 可应答`。**这个按钮有两件事标签说不出来，都写在悬停提示与结果行里**：它测的是**账号池里勾选的成员**，不是你眼前这张表里的每个账号；而且它是**插件里唯一消耗额度**的按钮（每个成员一条最小 `ping`）——一个光秃秃的「刷新」读起来是免费的，所以工具提示必须留着看。要改配置就去「设置 → Trae」：那是本插件唯一一处配置界面。积分本身不需要刷新按钮：**打开浮层、切换账号、每个刷新间隔**都会重新读一次，所以那个按钮被换掉而不是并排加进来。（打开浮层重读的是**用量文档**与逐账号余额两处，因此工具栏上的数也在那一刻变新。）**只在当前会话选中的模型属于本插件时出现**——选其它供应商的模型时整块不渲染。这样两个连接器插件不会争同一个位置（侧边栏底部是共享的根级行，输入框工具栏是按会话、按供应商的）。
 
   <img src="docs/assets/dsh-connect-trae-composer-credits.png" width="560" alt="Trae credits panel: a table of accounts with their general balance, and the composer readout below" />
 
-  **读数显示在哪里可以选**（学自同族 `dsh-connect-workbuddy` issue #62）。默认在**输入框工具栏**（即上面说的位置）；如果那里被别的插件占了、读数不显示，改成**输入框下方**——那是「轮次 / 步数 / token」统计所在的那一行，读数是**追加**在官方统计之后，不会顶掉它们。位置**按面板分别设置**（三个面板各存各的），在卡片「设置」区紧挨「在输入框工具栏显示积分读数」那个勾选框。之所以要有第二个位置：输入框工具栏是**共享的 list 插槽**，外壳自己的控件和其他插件都注册在那里，而共享插槽**无法保证每个占用者都可见**——同族的报告者装了第三方插件后读数就整个消失了（本插件早年放在侧边栏底部时也被挤成过一个「Tr」的残片）。
+  **读数显示在哪里可以选**（学自同族 `dsh-connect-workbuddy` issue #62）。默认在**输入框工具栏**（即上面说的位置）；如果那里被别的插件占了、读数不显示，改成**输入框下方**——那是「轮次 / 步数 / token」统计所在的那一行，读数是**追加**在官方统计之后，不会顶掉它们。位置**按面板分别设置**（本版本只有国内版一个面板，字段仍按面板存），在卡片「设置」区紧挨「在输入框工具栏显示积分读数」那个勾选框。之所以要有第二个位置：输入框工具栏是**共享的 list 插槽**，外壳自己的控件和其他插件都注册在那里，而共享插槽**无法保证每个占用者都可见**——同族的报告者装了第三方插件后读数就整个消失了（本插件早年放在侧边栏底部时也被挤成过一个「Tr」的残片）。
 - **自动刷新间隔可调** —— 「设置 → Trae → 能力」里的「自动刷新」决定卡片与输入框读数各自多久自己重新读一次用量，可选 **1 / 5 / 10 / 30 / 60 分钟**，默认 **5 分钟**。**整个插件共用一个值**（不是每个面板一个）：两处打的是同两条只读路由，分开设置只会让同一块屏幕出现两个节奏。改动**即时生效**——旧定时器先被清掉、在途请求被中止，再按新间隔重建，所以不会留下两个循环并跑。**间隔越短请求越频繁**：每次刷新是两次只读上游请求，这里不消耗积分。这个设置之前，卡片硬编码 60 秒、输入框读数硬编码 5 分钟——同一份数据两个节奏，取决于你正好在看哪个界面；现在统一到这一个字段。
 
 - **可选：把 Trae 放进侧边栏**（学自同族 `dsh-connect-workbuddy` 的 PR #188，同样**默认关闭**）。在卡片「设置」区勾上「在侧边栏显示 Trae」，DSH 侧边栏就多一个 Trae 行，点开是**这张卡片的整页版**：同样的地区页签、同样的账号 / 模型 / 诊断分栏，只是没有卡片边框，顶部是标题、说明和「返回会话」。**默认关闭的理由**：侧边栏的全局行是宿主自己的页面，这一行占的是**所有已安装插件共用**的座位，而「设置 → Trae」本来就能看到同样的内容——一行没人要求的导航会改变一个插件并不拥有的界面。**点一下即生效**，不用保存：开关写入 `sidebarPanel` 后，注册与注销在同一秒发生（不是把组件渲染成 null——那会留下一个空白却仍可点的按钮）；页面开着时关掉它，中心栏会自己回到会话。整页的「返回会话」走宿主的 `layout.selectPanel(null)`，宿主没这个服务时**不画**这个按钮，而不是画一个点不动的。
-  <img src="docs/assets/dsh-connect-trae-sidebar-page.png" width="720" alt="Trae 侧边栏整页版：顶部是返回会话、标题与说明，下面是同一张卡片的地区页签和账号栏" />
+  <img src="docs/assets/dsh-connect-trae-sidebar-page.png" width="720" alt="Trae 侧边栏整页版：顶部是返回会话、标题与说明，下面是同一张卡片（国内版单一面板）的账号栏" />
 
 
 - **安全 loopback shim** —— 每区域一个随机端口 + 进程内随机 secret，真实 Trae token 不交给 pi-ai。
 
 ### 每日自动签到
 
-国内版账号池支持每日自动签到，默认关闭。开启并保存后，插件在 DSH 运行期间为勾选的个人账号签到，重启后保留当天进度，失败自动重试。此开关独立于账号池的自动挑号开关。Trae 对每台设备的每日奖励设有限制，不能保证每个成员都能领取。国际版与企业版不提供此功能。
+国内版账号池支持每日自动签到，默认关闭。开启并保存后，插件在 DSH 运行期间为勾选的个人账号签到，重启后保留当天进度，失败自动重试。此开关独立于账号池的自动挑号开关。Trae 对每台设备的每日奖励设有限制，不能保证每个成员都能领取。
 
 第一次尝试会随机落在启动后的 20 分钟内，失败重试的间隔也在基准退避上随机加 0~20%——零点整是所有客户端一起发请求的时刻，错开这一点比早几秒拿到积分更重要。
 
@@ -100,24 +100,22 @@ Trae 把每日签到名额记在 `x-device-id` 上，而这个值是**安装级*
 ## 工作原理
 
 ```text
-DSH PiAiAdapter（每个 provider 一套）
-  -> 安全 loopback shim（每区域一个随机端口 + 进程内随机 secret）
+DSH PiAiAdapter（provider `trae`）
+  -> 安全 loopback shim（随机端口 + 进程内随机 secret）
   -> TraeSoloBridge
   -> 国内版 https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat
-  -> 企业版 https://console.enterprise.trae.cn/api/agent/v3/llm_utils_chat
-  -> 国际版 https://coresg-normal.trae.ai/api/agent/v3/llm_utils_chat
   -> Trae SSE / pending function_call
   -> OpenAI SSE tool_calls
   -> DSH 本地执行工具并回传结果
 ```
 
-每个面板各持一套完整的运行时栈——凭据 store、模型 catalog、wire 映射、上游客户端、回环 shim、adapter——按凭证自带的区域声明隔离可见账号，所以**多个区域的账号可以同时在线、同时被不同会话使用**。
+这一路供应商持有一整套运行时栈——凭据 store、模型 catalog、wire 映射、上游客户端、回环 shim、adapter——按凭证自带的区域声明隔离可见账号，所以**国内区的多个账号可以同时在线、同时被不同会话使用**。
 
-**面板不是区域。** `cn` 与 `ai` 恰好与两个区域一一对应，但企业池共用 `cn` 凭据却计费到另一个账户、供另一份名录，它需要自己的开关、自己的账号绑定与自己的模型选择——那正是「面板」这个概念。把面板与区域分成两个概念，`enterprise` 就能用同一套设置管道处理，存储形状不变：它只是 `regions` 映射里的又一个槽位。
+**区域与面板是两件事，这一版只剩一个面板。** 设置仍按 `regions` 映射存（`cn` 一个槽位），因为凭据自带 `userRegion` 声明、存储形状不必随面板数量变；而「面板」是**一路供应商的完整运行时栈**——凭据 store、目录、wire 映射、上游客户端、回环 shim、adapter。国际版与企业版曾各占一个槽位，本版把槽位与对应代码一并移除。
 
-国内区因此并列发布两个 provider，**路由在构建 provider 的客户端时固定**，不存在「按调用猜一次」：shim 为每个 provider 提供一条 bearer 路由并按 bearer 分派，未知 token 直接 401，不会退回第一条路由。企业网关要求每次调用带 `session_id`，而消费网关会拒绝带它的请求体，所以只在该路由上加。
+**路由在构建 provider 的客户端时固定**，不存在「按调用猜一次」：shim 提供一条 bearer 路由并按 bearer 分派，未知 token 直接 401，不会退回默认路由。
 
-用量概览走 `https://api.trae.cn/trae/api/v2/pay/*` 与 `/trae/api/v2/ug/*` 只读接口（国际账号走其自有网关的订阅状态端点）；每日签到领取是其中唯一的写操作，走 `POST /trae/api/v2/ug/checkin_credits/claim`，需要携带本机安装的设备号（`x-device-id`，与聊天通道同源）。该设备号也正是签到「每台设备每天一次」的判定依据，所以换账号不会重置当天名额。刷新得到的 token 按区域存放在 `$DSH_HOME/.trae-auth.cn.json` 与 `$DSH_HOME/.trae-auth.ai.json`（两个账号同时在线互不覆盖；旧的单文件 `.trae-auth.json` 作为迁移来源保留读取）。
+用量概览走 `https://api.trae.cn/trae/api/v2/pay/*` 与 `/trae/api/v2/ug/*` 只读接口；每日签到领取是其中唯一的写操作，走 `POST /trae/api/v2/ug/checkin_credits/claim`，需要携带本机安装的设备号（`x-device-id`，与聊天通道同源）。该设备号也正是签到「每台设备每天一次」的判定依据，所以换账号不会重置当天名额。刷新得到的 token 按区域存放在 `$DSH_HOME/.trae-auth.cn.json`（多个账号同时在线互不覆盖；旧的单文件 `.trae-auth.json` 作为迁移来源保留读取）。
 
 > 详见 `docs/IMPLEMENTATION_PLAN.md`、`docs/SOLO_ROUTE_DECISION.md`、`docs/USAGE_API_RESEARCH.md`。
 
@@ -156,7 +154,7 @@ DSH PiAiAdapter（每个 provider 一套）
 
 TraeWork / SOLO 侧那套文生图服务带出来了：在会话里让模型**画一张图**，插件把图片字节取回来、落成会话目录里的文件，再按相对路径显示在聊天里。取图走 `get_resource_url` 解析签名地址，不会重新生成、不额外计费——见下表。
 
-**默认关闭，按面板单独开。** 生图**真实消耗积分**（实测 CN 个人版 `1920x1920` 一张约 8.8 积分），所以它不是识图那种「让不让看图」的声明，而是一个要你点头的支出口：卡片模型栏勾上「允许模型自主生图」（`drawImageEnabled`），该面板的 `trae_draw_image` 才注册进 DSH；取消勾选立即撤下。面板各存各的开关；企业版与国际版面板不提供——企业版租户网关是另一条计费面，国际版按另一套套餐计费，两者的生图行为都没有测过，不在这里假装支持。
+**默认关闭。** 生图**真实消耗积分**（实测 CN 个人版 `1920x1920` 一张约 8.8 积分），所以它不是识图那种「让不让看图」的声明，而是一个要你点头的支出口：卡片模型栏勾上「允许模型自主生图」（`drawImageEnabled`），`trae_draw_image` 才注册进 DSH；取消勾选立即撤下。
 
 **口径（全部实测，不是从二进制里猜的）：**
 
@@ -175,7 +173,7 @@ TraeWork / SOLO 侧那套文生图服务带出来了：在会话里让模型**�
 
 ## 模型覆盖范围
 
-插件提供的是 Trae **SOLO 通道**的模型（`DeepSeek-V4-Flash-Official`、`DeepSeek-V4-Pro-Official`、`GLM-5.3`、`GLM-5.2`、`Kimi-K3`、`MiniMax-M3`、`Qwen3.8-Max`、`Doubao-Seed-*` 等），三个面板均走这条通道。企业池另有一份名录（例如 `DeepSeek-V4.1-Flash` 只有企业池列），所以两边勾选互不覆盖。
+插件提供的是 Trae **SOLO 通道**的模型（`DeepSeek-V4-Flash-Official`、`DeepSeek-V4-Pro-Official`、`GLM-5.3`、`GLM-5.2`、`Kimi-K3`、`MiniMax-M3`、`Qwen3.8-Max`、`Doubao-Seed-*` 等），都走这条通道。
 
 以下 2 个模型目前来自 **TraeCode（Trae IDE）通道**，尚未开放到 SOLO 通道：
 
@@ -225,18 +223,69 @@ Trae does not serve this model under the SOLO function the request used
 
 想整区一次切换：模型管理区有「**整区切到 500K**」（给本区所有 Max ≥ 500K 的行写入 500K，其余不动）、「**整区切到 Max**」（给每个带 Max 档的行写入其 `maxContextWindow`，没有 Max 档的行不动）和「**全部恢复默认上下文**」（清空本区预算）三个按钮，作用在草稿上、按「保存」生效，与逐行单选落盘的结果完全一致（issue #42 附带需求——CN 有 18 个 Max 模型，以前要点 18 次）。
 
+## 网页登录与 CLI
+
+这两条路解决同一个问题：**机器上没有 TRAE 桌面端，也没有 Trae CLI**，于是插件一条凭据都读不到、模型目录拉不出来、对话全失败。Trae 的凭据流本质是浏览器 OAuth（authorization code + PKCE），桌面端只是这套流程的 Electron 外壳——所以插件直接把浏览器那半截接过来。
+
+### 面板里点「浏览器登录」
+
+卡片账号区的「网页登录」小节里有「浏览器登录」与「不开浏览器登录」两个入口。点下去之后：
+
+1. 宿主拼出授权 URL，**在系统默认浏览器里打开**；
+2. 你在浏览器里按「授权」；
+3. 回调带着 code 回到本机，宿主换 token、写凭据、把账号挂进账号池。
+
+两条回调路径同时兜住，因为每条都会对某个人失效：
+
+| 路径 | 适用 | 失效时 |
+| --- | --- | --- |
+| **回环端口** | 浏览器开在跑 DSH 的这台机器上 | 连绑 3 个端口都失败（`TRAE_WEB_CALLBACK_PORT_ATTEMPTS = 3`）就退回手动 |
+| **手动贴回调** | 无头机、SSH、浏览器在另一台机器、端口被占 | 浏览器跳转到的本地地址打不开，把地址栏那一行贴回卡片即可 |
+
+「不开浏览器登录」走的就是第二条：不打开任何东西，只把链接交给你（复制到别处打开）。手动那条路径的默认端口是 `TRAE_WEB_MANUAL_CALLBACK_PORT = 54932`。
+
+**卡片全程拿不到 token。** 宿主那条路由只回「这次尝试的状态 + 账号名」，凭据留在宿主库里，和其它登录路径一个待遇——浏览器那半截只学到「有人登录了、是哪个账号」。
+
+一次尝试的有效期是 `TRAE_WEB_LOGIN_TIMEOUT_MS`（30 分钟），过期后卡片显示「登录请求已过期」并允许重来；也可以中途取消。
+
+### 凭据落在哪
+
+新增来源 `web`，写进插件自有文件 `$DSH_HOME/.trae-auth.cn.json`（`{ version: 2, credentials: [...] }`，原子写），**不动桌面端的 `storage.json`**。同一 userId 已有桌面端记录时按用户裁决「以网页登录为准」覆盖旧记录：账号池里只剩一条、来源标「网页登录」。
+
+**过期能续。** 网页设备身份持久化在 `$DSH_HOME/.trae-web-identity.json`（`TRAE_WEB_IDENTITY_FILENAME`）。access token 过期后 refresh 走「当前契约（带签名）优先、旧契约回退」，其中 `credential.source === 'web'` 改用网页设备身份自签 DeviceProof，其余来源仍走桌面端设备身份。所以**不装桌面端也能自动续期**，不必再走一遍浏览器授权。
+
+**签到沿用网页 deviceId**（用户裁决：保持现状）：网页账号与桌面端账号各领各的一次，不合并。
+
+### 命令行：`dsh-trae-connect login | status | doctor | logout`
+
+无头机、CI、远程开发机上没有面板可点，于是同一套网页登录再包一层 CLI（`package.json` 的 `bin`，独立构建入口，产物 `lib/cli.js` 带 shebang）。
+
+```sh
+dsh-trae-connect login [--no-browser] [--region cn]   # 打印授权 URL，等回调或粘贴
+dsh-trae-connect status [--region cn]                 # 只读自有文件
+dsh-trae-connect doctor [--region cn]                 # 检查网页凭据现在能不能刷新
+dsh-trae-connect logout [--region cn]                 # 只删插件自有文件里这份
+```
+
+- `login`：打印授权 URL（`--no-browser` 不自动开浏览器），等「回环回调」与「粘贴回调 URL」二者先到者。`--region` **只接受 `cn`**，别的值直接报用法错。
+- `status`：只读自有文件，输出账号名（脱敏成形状）、region、来源、过期时间。
+- `doctor`：检查网页凭据与网页设备身份是否齐备；身份缺失以退出码 1 报出（对应服务端 `20403 Token device not match`）。
+- `logout`：只删插件自有文件里的这份凭据，桌面端那份不碰。
+
+退出码：`0` 成功、`1` 登录未完成、`2` 参数用错。**CLI 不做刷新**（refresh 桩直接抛 `the CLI does not refresh credentials`）——过期就重新 `login`。
+
 ## 安装
 
 推荐使用 DSH 插件命令安装 npm 已发布版本：
 
 ```sh
-dsh plugin --profile desktop add dsh-connect-trae
+dsh plugin --profile desktop add dsh-trae-connect
 ```
 
 或直接通过 npm 安装：
 
 ```sh
-npm install dsh-connect-trae
+npm install dsh-trae-connect
 ```
 
 安装、更新或卸载 bundle 后，需要重启对应的 DSH 进程。
@@ -267,13 +316,13 @@ DSH 自己横跨 `@earendil-works/pi-ai` 的两代，而**本插件解析到哪�
 
 代际判据是**本插件自己解析到的那份包**（读它的 manifest 版本；读不到时看包布局），
 **不是宿主版本**——因为嵌套的旧副本会盖过宿主的新副本，反之亦然。启动时日志里会有一行
-`dsh-connect-trae: pi-ai <版本> (<代数>)`，`legacy` 表示你这份安装解析到了 ≤0.85 的旧代。
+`dsh-trae-connect: pi-ai <版本> (<代数>)`，`legacy` 表示你这份安装解析到了 ≤0.85 的旧代。
 
 分界线是 **0.86**：`dist/utils/transcript.js`、`normalizeContext`、估算器的 system 分支、
 以及「不再读顶层字段」这四件事同时出现在 0.86.0。按 `0.87` 划分会把 0.86.x 误判成旧代而错误折返，
 反而丢掉提示与工具。
 
-0.2.0 线对本插件**没有契约破坏**——逐符号核对确认插件消费的 API 全部未变（[完整的 0.2.0-rc.1 影响面核对](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.0_RC1_IMPACT_CHECK.md)）。但 0.1.7 起 DSH 有一道**bundle 级 peer 门禁**：
+0.2.0 线对本插件**没有契约破坏**——逐符号核对确认插件消费的 API 全部未变（[完整的 0.2.0-rc.1 影响面核对](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.0_RC1_IMPACT_CHECK.md)）。但 0.1.7 起 DSH 有一道**bundle 级 peer 门禁**：
 peer 范围不满足的 bundle 会被**整体跳过**，只往 stderr 写一行，界面上表现为「插件凭空消失」。
 
 ### DSH 0.3.0-rc.1 同步结论（4.19.20 起）
@@ -287,7 +336,7 @@ peer 范围不满足的 bundle 会被**整体跳过**，只往 stderr 写一行�
 - **React 19 测试**：组件测试改为等待逐账号状态真正落地，不再依赖 React 18 的同步渲染时序；`JSX` 显式从 `react` 导入。
 - **peer 门禁**：上界改为 `<0.4.0-0`，`MUST_ADMIT` 增加 0.3.0-alpha.1 / rc.1，`MUST_REJECT` 改为 0.4 线。
 
-验证：`pnpm run check` 126 文件 / 1646 例全过，隐私 17 项通过；bundle manager 已接受 `dsh-connect-trae`，实际挂载需重启 DSH 进程后确认。
+验证：`pnpm run check` 126 文件 / 1646 例全过，隐私 17 项通过；bundle manager 已接受 `dsh-trae-connect`，实际挂载需重启 DSH 进程后确认。
 
 ### DSH 0.2.1 线（pi-ai 1.1.0）同步结论
 
@@ -333,7 +382,7 @@ More 菜单、埋点），1 个是 DeepSeek API-key 通道改走官方 `/models`
   宿主新增的 `conversation.session.header.views.actions` 等槽位与本插件无交集。
 - peer 范围**无需改动**：`0.2.1-rc.3` 对 `>=0.1.7-rc.1 <0.3.0-0` 已判通过（已实测）。
 
-细节见 [`docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.1_RC1_SYNC.md) 第十节。
+细节见 [`docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.1_RC1_SYNC.md) 第十节。
 
 ### `0.2.1-rc.5` 同步结论（4.6.6 起）
 
@@ -355,7 +404,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
 - 插件注册的全部 5 个槽位在 rc.5 中**仍然存在且契约未变**。
 - peer 范围**无需改动**：`0.2.1-rc.4` / `0.2.1-rc.5` 对 `>=0.1.7-rc.1 <0.3.0-0` 均已判通过。
 
-细节见 [`docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.1_RC1_SYNC.md) 第十一节。
+细节见 [`docs/DSH_0.2.1_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.1_RC1_SYNC.md) 第十一节。
 
 
 ### `0.2.2-rc.1` 同步结论（4.8.1 起）
@@ -372,7 +421,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
   `REQUEST_IMAGE_BUDGETS` 补上宿主默认值 `50 / 10`。
 - **运行期原本就没坏**：宿主只在配置解析路径里给这两个字段兜底，手写 profile 传
   `undefined` 时 0.2.2 走「不限制张数」，因此 4.8.0 在 0.2.2 上照常工作（本机实测：桌面端
-  0.2.2-rc.1 + 插件 4.8.0，`GET /plugins/dsh-connect-trae/usage` 返回 200 且 `signed-in`）。
+  0.2.2-rc.1 + 插件 4.8.0，`GET /plugins/dsh-trae-connect/usage` 返回 200 且 `signed-in`）。
 - **新增能力按需采纳**：目录变化时按 provider 发 `llm/models-updated`（签名去重，避免每次
   设置写入都惊动选择器）；`conversation.input.model.label` 是 `single` 槽，本插件占住后会
   压掉宿主的「名字 + `model.badge`」内置渲染，因此对**别的 provider** 的模型补回了 badge
@@ -390,7 +439,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
 - peer 范围**无需改动**：`0.2.2-rc.1` 已被 `>=0.1.7-rc.1 <0.3.0-0` 放行，
   `tests/dsh-peer-range.spec.ts` 的 `MUST_ADMIT` 已补入。
 
-细节见 [`docs/DSH_0.2.2_RC1_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC1_SYNC.md)。
+细节见 [`docs/DSH_0.2.2_RC1_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC1_SYNC.md)。
 
 ### `0.2.2-rc.2` 同步结论
 
@@ -426,7 +475,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
   `MUST_ADMIT` 补 rc.2、`pnpm-workspace.yaml` 的注释版本号。**源码零改动。**
 - peer 范围**无需改动**：`0.2.2-rc.2` 已被 `>=0.1.7-rc.1 <0.3.0-0` 放行。
 
-细节见 [`docs/DSH_0.2.2_RC2_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC2_SYNC.md)。
+细节见 [`docs/DSH_0.2.2_RC2_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC2_SYNC.md)。
 
 ### `0.2.2-rc.3` 同步结论
 
@@ -448,7 +497,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
   `MUST_ADMIT` 补 rc.3、`pnpm-workspace.yaml` 的注释版本号。**源码零改动。**
 - peer 范围**无需改动**：`0.2.2-rc.3` 已被 `>=0.1.7-rc.1 <0.3.0-0` 放行。
 
-细节见 [`docs/DSH_0.2.2_RC3_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC3_SYNC.md)。
+细节见 [`docs/DSH_0.2.2_RC3_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC3_SYNC.md)。
 
 ### `0.2.2-rc.5` 同步结论
 
@@ -470,7 +519,7 @@ stderr、View 标签的 tooltip 只在文字溢出时显示、More 菜单 toolti
 不再与 4.18.5 逐字节相同**。）peer 范围**无需改动**：
 `0.2.2-rc.4` / `0.2.2-rc.5` 已被 `>=0.1.7-rc.1 <0.3.0-0` 放行。
 
-细节见 [`docs/DSH_0.2.2_RC5_SYNC.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/DSH_0.2.2_RC5_SYNC.md)。
+细节见 [`docs/DSH_0.2.2_RC5_SYNC.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/DSH_0.2.2_RC5_SYNC.md)。
 
 ### peer 上界为什么不写 `<0.2.0`
 
@@ -557,7 +606,7 @@ SemVer 里 `0.2.0-rc.1 < 0.2.0-0`，于是它把**整个 0.2.0 预发布线**也
 
 > **仍然未验证的部分**：本机只装了 TRAE SOLO CN，因此 `Trae CN` / `trae-cn` 这两个拼写**仍未经真机确认**——但它们在此机器上不存在只反映「本机没装这个版本」，不代表拼写有误。装了 Trae 中国版的 Windows 用户仍欢迎跑一次上面的命令回报。
 
-> **安装 Trae 中国版或别的情形？一条命令即可回报**：`node scripts/verify-windows.mjs` —— 它用插件自身的构建产物列出在这台机器上探测的每条路径、能否解出账号、以及设备指纹，输出**已脱敏**（用户名替换为 `<user>`，账号名与设备号只给长度），可直接贴进 issue。**完整的验证步骤与结论判读见 [`docs/WINDOWS_VERIFY_GUIDE.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/WINDOWS_VERIFY_GUIDE.md)**；手工逐步排查见 [`docs/WINDOWS_TOKEN_PROBE.md`](https://github.com/dingminhua/dsh-connect-trae/blob/main/docs/WINDOWS_TOKEN_PROBE.md)（**只要目录名与 key 名，不要 token**）。若目录名仍对不上，可用 `authFile` + `edition` 直接指定完整路径救急。
+> **安装 Trae 中国版或别的情形？一条命令即可回报**：`node scripts/verify-windows.mjs` —— 它用插件自身的构建产物列出在这台机器上探测的每条路径、能否解出账号、以及设备指纹，输出**已脱敏**（用户名替换为 `<user>`，账号名与设备号只给长度），可直接贴进 issue。**完整的验证步骤与结论判读见 [`docs/WINDOWS_VERIFY_GUIDE.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/WINDOWS_VERIFY_GUIDE.md)**；手工逐步排查见 [`docs/WINDOWS_TOKEN_PROBE.md`](https://github.com/zhaov2012/dsh-trae-connect/blob/main/docs/WINDOWS_TOKEN_PROBE.md)（**只要目录名与 key 名，不要 token**）。若目录名仍对不上，可用 `authFile` + `edition` 直接指定完整路径救急。
 
 ## 开发
 
@@ -569,7 +618,7 @@ pnpm run check   # typecheck + test + build
 本地开发用 `link:` 安装到 desktop profile（改码后重启 DSH Desktop 生效）：
 
 ```sh
-dsh plugin --profile desktop add /path/to/dsh-connect-trae
+dsh plugin --profile desktop add /path/to/dsh-trae-connect
 ```
 
 **动手前先读 [AGENTS.md](AGENTS.md)**：它列了本仓库的两条硬约束——什么不能进入仓库
@@ -587,3 +636,5 @@ dsh plugin --profile desktop add /path/to/dsh-connect-trae
 ## 许可证
 
 本项目采用 [MIT](LICENSE) 许可证，版权归属：**Copyright (c) 2026 LaoDing**。
+
+本 fork（`dsh-trae-connect`）的版权归属：**Copyright (c) 2026 abner (dsh-trae-connect fork)**。

@@ -6,7 +6,7 @@
  * `pool.perAccountCheckinDevice` ON, each account has its OWN derived device id
  * — so nothing is shared and nothing can be spent.
  *
- * @module dsh-connect-trae/tests/checkin-gate
+ * @module dsh-trae-connect/tests/checkin-gate
  */
 import { describe, expect, it } from 'vitest'
 import { sharedDeviceSpent } from '../src/client/checkin-gate.ts'

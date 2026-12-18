@@ -67,9 +67,7 @@ const SOLO_CLIENT_ID = 'en1oxy7wnw8j9n'
 /** The current contract: `/trae/api/v3`, per-edition ClientID, always proofed. */
 const CURRENT_CONTRACT: Readonly<Record<TraeEdition, TraeRefreshContract>> = {
   cn: { path: TRAE_EXCHANGE_TOKEN_PATH, clientId: DESKTOP_CLIENT_ID, platformCode: 'IDE_PC' },
-  sg: { path: TRAE_EXCHANGE_TOKEN_PATH, clientId: DESKTOP_CLIENT_ID, platformCode: 'IDE_PC' },
   solo: { path: TRAE_EXCHANGE_TOKEN_PATH, clientId: SOLO_CLIENT_ID, platformCode: 'SOLO_PC' },
-  'solo-sg': { path: TRAE_EXCHANGE_TOKEN_PATH, clientId: SOLO_CLIENT_ID, platformCode: 'SOLO_PC' },
 }
 
 /**
@@ -226,6 +224,18 @@ export function traeDeviceInfoBody(contract: TraeRefreshContract, device: TraeRe
   }
 }
 
+/**
+ * The `DeviceInfo` block one edition's CURRENT contract sends.
+ *
+ * Exported so the browser login can send EXACTLY the block the refresh sends.
+ * The service binds a token to the device that minted it, so a login whose
+ * DeviceInfo differs from the refresh's is refused with `20403 Token device not
+ * match` — a failure that looks exactly like a wrong key.
+ */
+export function traeDeviceInfoBodyFor(edition: TraeEdition, device: TraeRefreshDevice, platform?: NodeJS.Platform): Record<string, unknown> {
+  return traeDeviceInfoBody(CURRENT_CONTRACT[edition], device, platform)
+}
+
 /** The current contract's complete request body. */
 function currentBody(credential: TraeCredential, contract: TraeRefreshContract, device: TraeRefreshDevice): Record<string, unknown> {
   return {
@@ -268,8 +278,14 @@ function legacyBody(credential: TraeCredential, clientId: string): Record<string
   }
 }
 
-/** Parse one ExchangeToken response into an outcome, or throw with the reason. */
-function outcomeOf(payload: { Result?: Record<string, unknown> }, label: string): TraeRefreshOutcome {
+/**
+ * Parse one ExchangeToken response into an outcome, or throw with the reason.
+ *
+ * Exported because the browser login exchanges on the SAME endpoint: the
+ * response shape is one contract, and a second parser would be a second
+ * chance to disagree about what a token looks like.
+ */
+export function parseTraeExchangeResult(payload: { Result?: Record<string, unknown> }, label: string): TraeRefreshOutcome {
   const result = payload.Result
   const accessToken = typeof result?.['Token'] === 'string' ? result['Token'] : ''
   if (accessToken === '') throw new Error(`${label} returned no token`)
@@ -308,7 +324,7 @@ async function postExchangeToken(
     signal: signal ?? AbortSignal.timeout(30_000),
   })
   if (!response.ok) throw new Error(`${label} failed (http ${response.status})`)
-  return outcomeOf(await response.json() as { Result?: Record<string, unknown> }, label)
+  return parseTraeExchangeResult(await response.json() as { Result?: Record<string, unknown> }, label)
 }
 
 /**

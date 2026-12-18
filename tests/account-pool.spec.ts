@@ -344,10 +344,8 @@ describe('outcomeOfVerdict', () => {
 })
 
 describe('poolKeyOfPanel', () => {
-  it('gives enterprise its own bucket, since a personal pass says nothing about the tenant gate', () => {
+  it('gives the CN panel its own bucket, since this build serves no other panel', () => {
     expect(poolKeyOfPanel('cn')).toBe('cn')
-    expect(poolKeyOfPanel('enterprise')).toBe('enterprise')
-    expect(poolKeyOfPanel('ai')).toBe('ai')
   })
 })
 

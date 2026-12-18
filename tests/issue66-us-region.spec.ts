@@ -58,12 +58,12 @@ const usCredential = (over: Partial<TraeCredential> = {}): TraeCredential => ({
   host: 'https://grow-normal.traeapi.us',
   userRegion: 'US',
   expiresAtMs: 1_893_456_000_000,
-  edition: 'sg',
+  edition: 'solo',
   source: 'desktop',
   ...over,
 })
 
-const identity: TraeIdentity = { edition: 'sg', machineId: 'machine', deviceId: 'device', platform: 'darwin' }
+const identity: TraeIdentity = { edition: 'solo', machineId: 'machine', deviceId: 'device', platform: 'darwin' }
 
 /** A fetch that records whether it was ever reached. */
 function countingFetch(): { calls: () => number, fetchImpl: typeof fetch } {
@@ -94,12 +94,12 @@ describe('US region resolution (issue #66)', () => {
   it('does not round the US credential down to ai through the edition label', () => {
     // The bug, exactly: every level above `regionOfEdition` used to miss, so
     // the `sg` edition decided the routing bucket.
-    expect(regionOfCredential({ edition: 'sg', host: 'https://grow-normal.traeapi.us', userRegion: 'US' })).toBe('us')
+    expect(regionOfCredential({ edition: 'solo', host: 'https://grow-normal.traeapi.us', userRegion: 'US' })).toBe('us')
     // Either claim alone is enough.
-    expect(regionOfCredential({ edition: 'sg', host: 'https://grow-normal.traeapi.us' })).toBe('us')
-    expect(regionOfCredential({ edition: 'sg', userRegion: 'US' })).toBe('us')
+    expect(regionOfCredential({ edition: 'solo', host: 'https://grow-normal.traeapi.us' })).toBe('us')
+    expect(regionOfCredential({ edition: 'solo', userRegion: 'US' })).toBe('us')
     // SG itself still resolves to the international bucket.
-    expect(regionOfCredential({ edition: 'sg', host: 'https://growsg-normal.trae.ai', userRegion: 'SG' })).toBe('ai')
+    expect(regionOfCredential({ edition: 'solo', host: 'https://growsg-normal.trae.ai', userRegion: 'SG' })).toBe('ai')
   })
 
   it('refuses us before any gateway lookup, and has no gateway entry for it', () => {
@@ -111,11 +111,12 @@ describe('US region resolution (issue #66)', () => {
       expect((error as TraeUnsupportedRegionError).code).toBe(TRAE_UNSUPPORTED_REGION_CODE)
       expect((error as Error).message).toMatch(/United States/)
     }
-    // Two buckets only: indexing this map with `us` is precisely what produced
-    // the wrong gateway.
-    expect(Object.keys(REGION_GATEWAYS)).toEqual(['cn', 'ai'])
+    // One bucket only: this build serves the domestic service, so a map that
+    // listed a foreign gateway would invite a request to it.
+    expect(Object.keys(REGION_GATEWAYS)).toEqual(['cn'])
     expect(assertSupportedRegion('cn')).toBe('cn')
-    expect(assertSupportedRegion('ai')).toBe('ai')
+    // The international cluster is still RECOGNIZED — and still refused.
+    expect(() => assertSupportedRegion('ai')).toThrow(TraeUnsupportedRegionError)
   })
 })
 
@@ -191,10 +192,10 @@ describe('the credential store neither bills nor hides a US credential', () => {
     const storagePath = join(dir, 'storage.json')
     await writeFile(storagePath, '{}')
     const store = new TraeCredentialStore({
-      region: 'ai',
+      region: 'cn',
       storagePath,
       ownPath: join(dir, 'own.json'),
-      edition: 'sg',
+      edition: 'solo',
       refresh: async () => { throw new Error('a US credential must never be refreshed into a bucket') },
     })
     await store.importAccounts([usCredential()])
@@ -210,7 +211,7 @@ describe('the credential store neither bills nor hides a US credential', () => {
 
   it('an UNSCOPED store (diagnostics, tests) refuses it too', async () => {
     // The region-scoped store above would exclude the credential from billing
-    // even without the `readAll` guard, because its claim never equals `ai`.
+    // even without the `readAll` guard, because its claim never equals `cn`.
     // An unscoped store has no such comparison, so this is the case that pins
     // the guard itself: without it, `current()` hands the US credential out.
     const dir = await mkdtemp(join(tmpdir(), 'trae-us-unscoped-'))
@@ -220,7 +221,7 @@ describe('the credential store neither bills nor hides a US credential', () => {
     const store = new TraeCredentialStore({
       storagePath,
       ownPath: join(dir, 'own.json'),
-      edition: 'sg',
+      edition: 'solo',
       refresh: async () => { throw new Error('unused') },
     })
     await store.importAccounts([usCredential()])
@@ -240,10 +241,10 @@ describe('the credential store neither bills nor hides a US credential', () => {
     const storagePath = join(dir, 'storage.json')
     await writeFile(storagePath, '{}')
     const store = new TraeCredentialStore({
-      region: 'ai',
+      region: 'cn',
       storagePath,
       ownPath: join(dir, 'own.json'),
-      edition: 'sg',
+      edition: 'solo',
       refresh: async () => { throw new Error('unused') },
     })
     await expect(store.resolve()).rejects.toThrow(/no signed-in account found/)
@@ -319,7 +320,7 @@ async function mountRefresh(discover: () => Promise<readonly unknown[]>): Promis
 }
 
 function refreshRequest(): { method: string, url: string, headers: Record<string, string> } {
-  return { method: 'POST', url: `${TRAE_MODELS_REFRESH_PATH}?region=ai`, headers: {} }
+  return { method: 'POST', url: `${TRAE_MODELS_REFRESH_PATH}?region=cn`, headers: {} }
 }
 
 describe('models refresh route (the 500 in the report)', () => {
@@ -370,7 +371,7 @@ describe('the status document carries the notice', () => {
       async resolve() { throw new TraeUnsupportedRegionError('us') },
       async unsupportedCredentials() { return [{ region: 'us', accountName: 'US User' }] },
     }
-    const document = await traeWebUsage(depsWith(store), 'ai')
+    const document = await traeWebUsage(depsWith(store), 'cn')
     expect(document).toMatchObject({
       status: 'signed-out',
       unsupportedRegion: { region: 'us', accounts: ['US User'] },
@@ -388,7 +389,7 @@ describe('the status document carries the notice', () => {
       async quarantinedCopies() { return [] },
       async unsupportedCredentials() { return [] },
     }
-    const document = await traeWebUsage(depsWith(store), 'ai')
+    const document = await traeWebUsage(depsWith(store), 'cn')
     expect(document).not.toHaveProperty('unsupportedRegion')
   })
 })

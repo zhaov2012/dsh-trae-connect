@@ -184,13 +184,16 @@ describe('the account pool route', () => {
     expect(out.lines()[0]).toMatchObject({ reason: 'no-members' })
   })
 
-  it('refuses check-in on a panel that has no daily reward, before spending a request', async () => {
+  it('refuses check-in when this build carries no daily reward, before spending a request', async () => {
     let checked = 0
     const handler = await route(deps({
       checkin: async () => { checked += 1; return [] },
+      // This build only serves the CN panel, and CN does have a daily reward —
+      // so the refusal is the build-level one, not a per-panel one.
+      checkinSupported: () => false,
     }))
     const out = recorder()
-    await handler.handler(request(withTraePoolAction('ai', 'checkin')), out.res)
+    await handler.handler(request(withTraePoolAction('cn', 'checkin')), out.res)
     expect(out.status()).toBe(409)
     expect(out.lines()[0]).toMatchObject({ reason: 'checkin-unsupported' })
     expect(checked).toBe(0)

@@ -13,7 +13,7 @@
  * the readout seat is available. Those rules stay in `TraeUsageCard`, next to the
  * writes they belong to, so there is exactly one place that knows them.
  *
- * @module dsh-connect-trae/client/TraeAccountPanel
+ * @module dsh-trae-connect/client/TraeAccountPanel
  */
 
 import type { ReactElement, ReactNode } from 'react'
@@ -32,6 +32,7 @@ import { IconStylePreference } from './plugin-icon.tsx'
 import { AccountPool } from './AccountPool.tsx'
 import type { TraePoolRowClaim, TraePoolRowDetail } from './AccountPool.tsx'
 import { AccountTransfer } from './AccountTransfer.tsx'
+import { TraeWebLogin } from './TraeWebLogin.tsx'
 import { dotStyle, formatDateTime, formatNumber, refreshTokenWarning } from './display.ts'
 import { expiryHeadlineKey, expiryNotice, expiryToneClass } from './expiry-ladder.ts'
 import type { TraeSettingsKey } from './locales.ts'
@@ -104,8 +105,6 @@ export interface TraeAccountPanelProps {
   status: TraeWebUsage
   /** The status word the card already chose (loading / signed-in / …). */
   statusLabel: string
-  /** Whether this panel's credential is an international (pay-status) one. */
-  credentialRegionIsAi: boolean
   /** Whether the panel's provider is switched on at all. */
   regionOn: boolean
 
@@ -171,7 +170,6 @@ export interface TraeAccountPanelProps {
   onPoolRefresh?(): void | Promise<unknown>
 
   /** Notices that are about the ACCOUNT, so they live in this section. */
-  creditsUnavailable?: 'enterprise' | undefined
   creditsExpiry?: TraeWebCreditExpiry | undefined
   alternatives?: readonly TraeWebCreditAlternative[] | undefined
   onSwitchToAlternative(accountId: string): void
@@ -255,7 +253,7 @@ function ClaimCell({ claim, onClaim, t }: {
  * which does, lives in its own section.
  */
 export function TraeAccountPanel({
-  t, settingsScope, panel, status, statusLabel, credentialRegionIsAi, regionOn,
+  t, settingsScope, panel, status, statusLabel, regionOn,
   showPointsInMainUi, onToggleShowPoints, creditPosition, onCreditPositionChange,
   refreshIntervalMinutes, onRefreshIntervalChange,
   sidebarPanelOn, sidebarPanelBusy, onToggleSidebarPanel,
@@ -263,7 +261,7 @@ export function TraeAccountPanel({
   rows, busy, rescanNote, onRescan, switchingAccount, onSwitchAccount, onClaim, onTransferChanged,
   poolDetails, poolClaims, models = [], deviceClaimed = false,
   onPoolChanged = () => {}, onPoolRefresh = () => {},
-  creditsUnavailable, creditsExpiry, alternatives, onSwitchToAlternative,
+  creditsExpiry, alternatives, onSwitchToAlternative,
   section = 'all',
 }: TraeAccountPanelProps): ReactElement | null {
   const writable = settingsScope?.getSnapshot().writable === true
@@ -303,7 +301,7 @@ export function TraeAccountPanel({
             side. The hint names whichever figure THIS panel's readout would show,
             so the box answers "what do I get if I tick this?" without the reader
             having to switch panels to find out. */}
-        <label className="dsm-trae-pref" title={t(credentialRegionIsAi ? 'row.showPointsInMainUiHintAi' : 'row.showPointsInMainUiHint')}>
+        <label className="dsm-trae-pref" title={t('row.showPointsInMainUiHint')}>
           <input
             type="checkbox"
             className="dsm-trae-pref-check"
@@ -315,7 +313,7 @@ export function TraeAccountPanel({
           <span className="dsm-trae-pref-copy">
             <span className="dsm-trae-pref-label" id={creditsLabelId}>{t('row.showPointsInMainUi')}</span>
             <span className="dsm-trae-pref-hint" id={creditsHintId}>
-              {t(credentialRegionIsAi ? 'row.showPointsInMainUiHintAi' : 'row.showPointsInMainUiHint')}
+              {t('row.showPointsInMainUiHint')}
             </span>
           </span>
         </label>
@@ -336,7 +334,7 @@ export function TraeAccountPanel({
                 value={regionOn ? creditPosition : 'composer'}
                 disabled={!regionOn || !writable || savingPreferences}
                 aria-label={t('row.creditPositionAria', {
-                  region: panel === 'cn' ? t('row.tabCn') : panel === 'enterprise' ? t('row.tabEnterprise') : t('row.tabAi'),
+                  region: t('row.tabCn'),
                 })}
                 onChange={event => {
                   onCreditPositionChange(event.currentTarget.value === 'stats' ? 'stats' : 'composer')
@@ -482,7 +480,7 @@ export function TraeAccountPanel({
               </div>
             : null}
           {status.status !== 'error' && rows.length > 0
-            ? <div className={`dsm-trae-account-table${credentialRegionIsAi ? '' : ' dsm-trae-account-table-checkin'}`}>
+            ? <div className="dsm-trae-account-table dsm-trae-account-table-checkin">
                 {/* Column header, as the sibling WorkBuddy card has one: the
                     values line up in fixed tracks, so the eye reads DOWN a column
                     instead of re-finding the field on every row. Widths are
@@ -492,7 +490,7 @@ export function TraeAccountPanel({
                 <div className="dsm-trae-account-row dsm-trae-account-row-head" role="row">
                   <span>{t('row.accountColumnAccount')}</span>
                   <span>{t('row.accountColumnValue')}</span>
-                  {credentialRegionIsAi ? null : <span>{t('row.accountColumnCheckin')}</span>}
+                  <span>{t('row.accountColumnCheckin')}</span>
                   {/* The actions column carries no header: the buttons speak
                       for themselves, and a label here would just be the word
                       "操作" above two words. */}
@@ -535,13 +533,11 @@ export function TraeAccountPanel({
                         </span>
                       </span>
                       <span className="dsm-trae-account-worth">{row.value}</span>
-                      {credentialRegionIsAi
-                        ? null
-                        : <span className="dsm-trae-account-checkin-cell">
-                            {row.claim === undefined
-                              ? null
-                              : <ClaimCell claim={row.claim} t={t} onClaim={() => { onClaim(row.id) }} />}
-                          </span>}
+                      <span className="dsm-trae-account-checkin-cell">
+                        {row.claim === undefined
+                          ? null
+                          : <ClaimCell claim={row.claim} t={t} onClaim={() => { onClaim(row.id) }} />}
+                      </span>
                       <span className="dsm-trae-account-actions">
                         {/* The bound row offers no switch: it is already the one
                             in use, and a disabled copy of the badge beside the
@@ -572,16 +568,18 @@ export function TraeAccountPanel({
           <AccountTransfer
             t={t}
             // Import/export moves CREDENTIALS, which belong to a region, not a
-            // billing pool: the enterprise panel shares the cn store.
-            region={panel === 'ai' ? 'ai' : 'cn'}
+            // billing pool. This build serves the CN region only.
+            region="cn"
             accounts={accounts.map(account => ({ id: account.id, accountName: account.accountName }))}
             onChanged={onTransferChanged}
           />
         </section>}
 
-      {signedIn && creditsUnavailable === 'enterprise'
-        ? <p className="dsm-trae-credits-unavailable" role="note">{t('row.enterpriseCreditsNotice')}</p>
-        : null}
+      {/*
+        The enterprise notice is gone with the enterprise panel (4.20.0): a
+        tenant balance was unreadable by design, but no panel in this build
+        serves a tenant, so `creditsUnavailable` can no longer be set.
+      */}
       {signedIn && alternatives !== undefined && alternatives.length > 0
         ? <div className="dsm-trae-usage-alternative" role="status">
             <p className="dsm-trae-usage-alternative-text">
@@ -589,7 +587,7 @@ export function TraeAccountPanel({
               {' '}
               {t('row.creditsAlternative', {
                 accounts: alternatives
-                  .map(alt => `${alt.accountName}（${t(`row.edition${alt.edition === 'cn' ? 'Cn' : alt.edition === 'sg' ? 'Sg' : alt.edition === 'solo' ? 'Solo' : 'SoloSg'}`)}：${formatNumber(alt.workAvailable + alt.generalAvailable)}）`)
+                  .map(alt => `${alt.accountName}（${t(`row.edition${alt.edition === 'cn' ? 'Cn' : 'Solo'}`)}：${formatNumber(alt.workAvailable + alt.generalAvailable)}）`)
                   .join('、'),
               })}
             </p>
@@ -639,7 +637,7 @@ export function TraeAccountPanel({
                       // The row already carries its own label; the section's
                       // heading would be a second one.
                       hideLabel
-                      region={panel === 'ai' ? 'ai' : 'cn'}
+                      region="cn"
                       accounts={accounts.map(account => ({ id: account.id, accountName: account.accountName }))}
                       onChanged={onTransferChanged}
                     />
@@ -662,7 +660,21 @@ export function TraeAccountPanel({
               : <p className="dsm-trae-usage-error">{t('row.checkinStatusError', { message: status.checkinError })}</p>}
           </>
         : null}
+      {/* The BROWSER LOGIN, last in the section.
+
+          Last because it is the way to ACQUIRE a credential, and everything
+          above it describes credentials that are already there: a user who has
+          an account reads the roster first and the sign-in button afterwards.
+
+          Outside the `signedIn` branch on purpose — a machine with no Trae
+          account is exactly the machine that needs this button, and a control
+          that only appears once you are signed in cannot be the way in.
+
+          Only the DOMESTIC panel: the flow signs in a personal Trae CN
+          account, and the enterprise panel bills tenant accounts only. */}
+      {panel === 'cn'
+        ? <TraeWebLogin t={t} panel={panel} onSignedIn={onTransferChanged} />
+        : null}
     </>
   )
 }
-

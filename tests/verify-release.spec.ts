@@ -70,7 +70,7 @@ async function fixtureRepo(
   await writeFile(join(root, 'scripts', 'verify-release.mjs'), await readFile(fileURLToPath(scriptUrl), 'utf8'))
 
   // package.json is what the script reads for the default version.
-  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'dsh-connect-trae', version: '9.9.9', scripts: { build: 'true' } }, null, 2))
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'dsh-trae-connect', version: '9.9.9', scripts: { build: 'true' } }, null, 2))
 
   // git repo + tag. Committing every fixture file keeps `git show <tag>:<path>`
   // meaningful, which is the baseline the script compares against.
@@ -128,7 +128,7 @@ async function fixtureRepo(
     "if (hook === 'pack') {",
     "  const version = rest[0].split('@')[1]",
     "  await cp(process.env.SERVED, 'package', { recursive: true })",
-    "  await writeFile(`dsh-connect-trae-${version}.tgz`, '')",
+    "  await writeFile(`dsh-trae-connect-${version}.tgz`, '')",
     '  process.exit(0)',
     '}',
     'process.exit(0)',
@@ -273,7 +273,7 @@ describe('verify-release: preconditions are distinguished from verdicts', () => 
   it('never rebuilds inside the working tree', async () => {
     // 2026-10-24：这条守卫是那次真实事故留下的。
     //
-    // 开发者常态是把 bundle 以**软链**装进 profile（`node_modules/dsh-connect-trae
+    // 开发者常态是把 bundle 以**软链**装进 profile（`node_modules/dsh-trae-connect
     // -> <本仓库>`），于是运行中的 DSH 宿主服务的正是本仓库的 `lib/` 字节。而这个
     // 脚本原本在**工作树里**重建 `lib/`（`npm run build`，`cwd: repo`）来比对
     // 确定性——那等于当着一个活着的宿主的面改写它正在服务的字节：宿主重新 import
@@ -306,7 +306,7 @@ describe('verify-release: preconditions are distinguished from verdicts', () => 
       "if (hook === 'pack') {",
       "  const version = rest[0].split('@')[1]",
       "  await cp(process.env.SERVED, 'package', { recursive: true })",
-      "  await writeFile(`dsh-connect-trae-${version}.tgz`, '')",
+      "  await writeFile(`dsh-trae-connect-${version}.tgz`, '')",
       '  process.exit(0)',
       '}',
       "if (hook === 'run' && rest[0] === 'build') {",

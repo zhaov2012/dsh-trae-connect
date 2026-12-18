@@ -2,7 +2,7 @@
  * Sub-path-safe request URLs for the browser half.
  *
  * The plugin's routes are registered on the HOST webserver as absolute paths
- * (`/plugins/dsh-connect-trae/...`). When DSH is reached through a reverse proxy
+ * (`/plugins/dsh-trae-connect/...`). When DSH is reached through a reverse proxy
  * that mounts it under a SUB-PATH — e.g. the fnOS gateway serving the app at
  * `/app/Harness/dsh/` — `fetch('/plugins/...')` resolves against the SITE ROOT,
  * drops the mount prefix, and the proxy answers its own HTML page instead. The
@@ -16,7 +16,7 @@
  *
  * ```
  * connect() to unix:/var/run/trim_photos.sock failed (111: Connection refused)
- *   request: "POST /plugins/dsh-connect-trae/transfer?region=cn&action=preview"
+ *   request: "POST /plugins/dsh-trae-connect/transfer?region=cn&action=preview"
  * ```
  *
  * DSH itself solves this exact problem by resolving its own API paths against
@@ -43,7 +43,7 @@
  * final URL instead, which also covers the helpers that build `?region=` /
  * `&accountId=` query strings.
  *
- * @module dsh-connect-trae/client/request-url
+ * @module dsh-trae-connect/client/request-url
  */
 
 /**

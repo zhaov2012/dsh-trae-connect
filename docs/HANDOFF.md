@@ -1,12 +1,32 @@
-# dsh-connect-trae 开发交接
+# dsh-trae-connect 开发交接
 
-## 当前状态
+> 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
+> 上一版停留在"18 个测试文件 / 54 个测试"的远古状态，与仓库现状完全脱节，已按实测重写。
 
-核心技术链路已经走通，并已完成本地实现：
+## 0. 仓库在哪（先看这条）
+
+本机存在**两份** dsh-trae-connect 副本，内容曾长期分叉：
+
+| | 路径 | 角色 |
+| --- | --- | --- |
+| **B（唯一交付源）** | `C:\Users\<user>\OneDrive - <onedrive>\文档\deepseek-harness\default-workspace\trae-web-login-probe\dsh-connect-trae` | 上游 clone：branch `main`，458 个 commit。发布时 remote 调整为两条：`origin = https://github.com/zhaov2012/dsh-trae-connect.git`（本 fork 的发布仓库，日常提交推这里）、`upstream = https://github.com/dingminhua/dsh-connect-trae.git`（上游对照，只用来查上游提交，不在上面推送）。**桌面 profile 的 `link:` 指向这里**（`~/.dsh/profiles/desktop/package.json` → `dependencies["dsh-trae-connect"]`）。 |
+| A（旧工作副本） | `C:\Users\<user>\dsh-trae-connect` | 个人 fork 快照：branch `master`，**只有 1 个 commit** `d744723`，**无 remote**。 |
+
+2026-12-18 已把 A 工作区的 CN-only 改造同步进 B（见 §4）。**今后所有改动只在 B 上做**；A 已不再推进，可视为待清理的历史副本（是否删除由维护者决定，不要擅自删）。
+
+同步时的例外（有意为之，别"顺手改回去"）：
+
+- `package.json` / `LICENSE` 先整体排除，随后只把 **fork 身份字段**搬过去：`description`、`author`（fork 作者）、`contributors`（fork 作者 + 上游作者）、`copyright`（fork 署名 + 上游原始署名）、`repository` / `homepage` / `bugs`（指向本 fork 的仓库）。
+- **上游署名必须保留**：`LICENSE` 与 `package.json` 里的上游作者署名是 AGENTS.md 点名要留的东西，隐私门禁 `LICENSE keeps the required attribution` / `package.json keeps the required attribution` 会验它。
+- ⚠️ 上游作者的**大写真名在哈希黑名单里**（它就是当初泄露过的那个 Trae 账号名）。它只允许出现在 `LICENSE` / `package.json` / `README.md` / `README.en.md` 四个豁免文件里，**本文件不能复述**——`tests/privacy.spec.ts` 会在扫描 `docs/` 时当场拦下。所以这里一律写"上游作者"，不写名字。
+
+## 1. 当前状态
+
+版本 `4.20.0`，只服务**国内版（CN）**。
 
 ```text
 DSH PiAiAdapter
-  -> 安全loopback shim
+  -> 安全 loopback shim
   -> TraeSoloBridge
   -> TraeSoloUpstreamClient
   -> https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat
@@ -15,225 +35,126 @@ DSH PiAiAdapter
   -> 连续 Agent 循环
 ```
 
-真实DeepSeek Flash验证已经成功：
+凭据来源有两条：
+
+1. **读桌面端已写入的凭据**（原有路径，`src/auth.ts`）。
+2. **网页登录**（4.20.0 新增）：没装 Trae 桌面端的机器也能登录，`src/web-login.ts` + `src/client/TraeWebLogin.tsx`。
+
+模型目录只读 `solo.trae.cn/api/remote/v1/models`；`solo.trae.cn/api/remote/v1/chat_sessions` 轮询路线已删除（拿不回结构化 `tool_calls`）。
+
+## 2. 4.20.0 做了三件事
+
+### 2.1 网页登录（Features）
+
+此前插件**只能读**桌面端写好的凭据，没装桌面端的机器没有任何入口。桌面端只是 Electron 外壳，底下就是标准浏览器 OAuth（PKCE），所以这条链路可以在插件内自己跑完。
+
+流程与实现要点：
+
+- 授权域名 `https://www.trae.cn`，API 域名 `https://api.trae.cn`。
+- `TRAE_WEB_APP_VERSION = '3.4.30'`（服务端会校验版本）、`TRAE_WEB_BUILD_VERSION = '2.3.113839'`（授权 URL 的 `plugin_version`，是桌面端 build stamp，**不是**插件版本号）。
+- **设备绑定是硬约束**：服务端把 token 绑到签发它的设备，refresh 必须带**同一 keypair** 的签名，否则返回 `20403 Token device not match`（看着像密钥错，极易把排查带偏）。桌面端把 keypair 放在自己的 `storage.json`，浏览器登录没有该文件，因此模块自造 P-256 keypair 存 `<dsh home>/.trae-web-identity.json`（mode 0600）。登录交换与后续 refresh 都走同一个 `traeDeviceInfoBodyFor()`，避免两边 DeviceInfo 漂移。
+- 回调端口：先试 `TRAE_WEB_CALLBACK_PORT_ATTEMPTS = 3` 次；全被拒就退到 **MANUAL 模式**（`TRAE_WEB_MANUAL_CALLBACK_PORT = 54932`），用户在卡片里把重定向 URL 粘回来。会话上 `server` 字段 **ABSENT 即表示所有端口都被拒**，此时只走 MANUAL 路径。
+- 有效期 `TRAE_WEB_LOGIN_TIMEOUT_MS = 30 分钟`；过期可续期。
+- 凭据落库到 `$DSH_HOME/.trae-auth.cn.json`，结构 `{ version: 2, credentials: [...] }`。
+- 打开浏览器的坑：win32 **不能**用 `cmd /c start`（它会把第一个带引号参数当窗口标题吞掉，而 URL 带查询串必须完整），用 `explorer.exe`；mac 用 `open`，其它用 `xdg-open`。子进程 detached + `stdio: 'ignore'` + `unref()`，启动失败时仍把 URL 显示给用户（启动失败 ≠ 登录失败）。
+- UI 挂载点：`src/client/TraeAccountPanel.tsx:675-677`，`panel === 'cn'` 时渲染 `<TraeWebLogin …/>`，放在最后——它是"获取凭据"的入口，而 `signedIn` 分支恰恰在"没账号"的机器上用得上。
+- 文案中英各 17 个键（`src/client/locales.ts`），样式 14 条规则、12 个类（`src/client/styles.ts`，其中 2 条是 `focus-visible` 变体）。
+- `TraeWebLoginManagerOptions.listen` 是可注入点，专门用来覆盖"没有可用端口"这条平时几乎触发不到的分支：用一个总是拒绝的桩就能走到锁定机器的路径，不必和 OS 抢端口。
+
+### 2.2 命令行登录（Features）
+
+`dsh-trae-connect login | status | doctor | logout`，与卡片共用同一个 manager（卡片与 CLI 不各写一套回调服务器）。退出码 0/1/2。**CLI 不做刷新**。
+
+### 2.3 只留国内版 + 改名（Breaking Changes）
+
+- `trae-enterprise` 与 `trae-global` 两条整条移除：`TRAE_PANELS` 现在是 `['cn']`（`src/region.ts:105-108`），`src/client/TraeAccountPanel.tsx` 里 `credentialRegionIsAi` 分支已全部删净（`git grep credentialRegionIsAi` 现在**零命中**）。
+- 插件改名：`dsh-connect-trae` → `dsh-trae-connect`（`package.json` 的 `name`/`bin`/`icon`、`icons/dsh-trae-connect-{64,128}.png`）。
+- 企业提示块随之移除：租户余额本就设计上不可读，而本版本没有面板服务租户，`creditsUnavailable` 不再可能被设置。
+
+## 3. 验证状态（本文件更新时的实测）
+
+在 B 副本上实际跑过：
 
 ```text
-模型：DeepSeek-V4-Flash
-请求：Reply with exactly: OK
-响应：OK
+pnpm run typecheck          → exit 0（tsc -p tsconfig.json && tsc -p tsconfig.client.json）
+pnpm test                   → exit 0，Test Files 132 passed (132)，Tests 1690 passed (1690)，50.82s
+pnpm run build              → exit 0，Build complete ~9.3s
+                              lib/client.js    598.96 kB │ gzip 169.23 kB
+                              lib/index.js     621.46 kB │ gzip 200.69 kB
+                              lib/index.d.ts   248.48 kB │ gzip  81.41 kB
+                              lib/cli.js       121.56 kB │ gzip  38.12 kB
+pnpm run verify:privacy     → exit 0，privacy verification passed (17 checks, no skips)
 ```
 
-当前发布基线使用 `mchost.guru/llm_utils_chat` 的原生结构化工具调用通道；只返回最终文本的 Remote 会话路径已删除。
+- 网页登录专项：`pnpm vitest run tests/web-login.spec.ts tests/web-login-route.spec.ts tests/web-status.spec.ts` → 3 files / 87 tests passed。
+- `verify:privacy` 的 **OCR 那一行必须是 OK**，出现 SKIP 说明后端没起来，在 `DSH_STRICT_PRIVACY=1` 或 `npm publish` 流程里会被判失败。
+- **CI 不能替代本地门禁**：CI 跑 ubuntu 与 windows 两条线，Windows 的路径分隔符与文件系统行为都栽过；而图片只能靠 OCR 校验（会漏全角、插空格、低对比度），**新增或替换 `docs/assets/` 下的图必须自己打开看一眼实际像素**。
+- 本机**没有 playwright**，做不了真实浏览器 E2E。
 
-## 关键路线变化
+## 4. Git 状态
 
-### 当前可用路线
-
-- 主调用：`mchost.guru/api/agent/v3/llm_utils_chat + solo_work_lite`。
-- 模型发现：只读 `solo.trae.cn/api/remote/v1/models` 目录接口。
-- Raw Chat v2：`/api/ide/v2/llm_raw_chat` 仍为默认关闭的研究路径。
-
-`solo.trae.cn/api/remote/v1/chat_sessions` 轮询路线已删除。它只能提取最终回答并输出 `finish_reason: stop`，不能把远端任务树还原成 DSH 可执行的结构化 `tool_calls`，会造成模型看似“不能读取本地文件”。
-
-## 已实现模块
-
-### DSH与安全层
-
-- `src/index.ts`：注册`trae` Provider，当前已接入`TraeSoloBridge`。
-- `src/adapter.ts`：PiAiAdapter。
-- `src/shim.ts`：随机loopback端口、进程内secret、Host/Origin/Content-Type校验、请求取消。
-- `src/catalog.ts`：模型目录。
-
-### 认证与身份
-
-- `src/paths.ts`：macOS/Windows/Linux的四edition路径。
-- `src/decrypt.ts`：tc/明文检测、AES-CBC、SHA-512完整性校验。
-- `src/auth.ts`：只读桌面凭据、DSH 0600副本、单飞刷新。
-- `src/refresh.ts`：CN/solo刷新。
-- `src/identity.ts`：machine/device/version/OS身份。
-
-### 协议
-
-- `src/solo.ts`：`llm_utils_chat + solo_work_lite` 主调用实现。
-- `src/solo-bridge.ts`：将 Trae SSE 的文本、推理与 `function_call` 转换为 OpenAI SSE 和结构化 `tool_calls`。
-- `src/solo-remote.ts`：仅用于模型刷新，只公开目录读取能力，不包含 Remote 聊天或会话轮询。
-- `src/raw-chat.ts` / `src/raw-upstream.ts`：Raw Chat研究实现，当前不启用。
-- `src/sse.ts`：通用SSE解析。
-- `src/reasoning.ts`：思考强度能力模型。
-- `src/model-config.ts`：历史模型日志解析。
-
-## 本地模型目录
-
-当前Provider注册以下经过参考项目和本机日志交叉确认的模型：
-
-- `DeepSeek-V4-Flash`
-- `DeepSeek-V4-Pro`
-- `Doubao_1_6`
-- `kimi-k2.6`
-- `qwen-3.6-plus`
-- `glm-5.1`
-- `minimax-m2.7`
-
-当前低成本默认验证模型为：
+4.20.0 的发版提交是在 §3 的数字全部实测通过之后才落地的（提交前工作区已 `git add -A`）：
 
 ```text
-DeepSeek-V4-Flash
+branch  main
+remote  origin   https://github.com/zhaov2012/dsh-trae-connect.git
+        upstream https://github.com/dingminhua/dsh-connect-trae.git
+diff    146 files changed, 5321 insertions(+), 3000 deletions(-)
 ```
 
-本机SOLO UI内部的新版配置名是：
+仓库级 git 身份已改成 `abner` / `abner@users.noreply.github.com`（原为上游作者的本机身份）——发版提交要归属 fork 属主。
 
-```text
-DeepSeek-V4-Flash-Official
-```
+发版走的是《RELEASING.md》的九步：版本号 + CHANGELOG + README 合并进**同一个提交**，tag `v4.20.0` 指向该提交，tag 推送后不得移动，Release 在 tag 之后创建。
 
-远程Web API成功使用的是：
+**`npm publish` 交回维护者本人**：`npm whoami` 在本机是 E401（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者跑（2FA 授权窗口很短，转述链路赶不上）。AI 负责跑检查、改版本号、写 CHANGELOG、commit、打 tag、push、建 Release。
 
-```text
-DeepSeek-V4-Flash
-```
+同步 A → B 时搬过去的 CN-only 改造（2026-12-18）：
 
-两个ID应保持本地映射，不要混为同一个上游接口ID。
+- 覆盖 70 个文件（`src/**` + `tests/**` + `tools/**` + README/CHANGELOG + 2 张产品图）。
+- 新增 `tests/cn-only.spec.ts`（15 例）、`tests/cn-provider.spec.ts`。
+- 删除 `tests/card-enterprise-panel.spec.tsx`、`tests/enterprise-provider.spec.ts`。
 
-## 思考强度
+## 5. DSH Desktop 接入状态
 
-Trae框架确认支持：
-
-```text
-minimal
-low
-medium
-high
-xhigh
-```
-
-相关字段：
-
-```text
-reasoning_effort_options
-default_reasoning_effort
-reasoning_effort
-```
-
-当前UI日志确认DeepSeek Flash存在`reasoning_effort_selector`，说明功能入口存在；但尚未取得各档位实际列表。实现策略：
-
-- 只有模型元数据明确公布某档位时才向DSH暴露；
-- 未取得档位时只记录`reasoningSupported: true`，不虚构选项；
-- 当前新版远程API请求体还没有接入reasoning effort字段。
-
-## 验证状态
-
-最近一次完整验证：
-
-```text
-pnpm run check
-```
-
-结果：
-
-- TypeScript通过
-- 18个测试文件
-- 54个测试全部通过
-- tsdown构建通过
-
-真实验证：
-
-- `solo.trae.cn/api/remote/v1/chat_sessions`：HTTP 200，`code=0`
-- 消息轮询：assistant message completed
-- DeepSeek-V4-Flash最终回答：`OK`
-
-## Git状态
-
-已有提交：
-
-```text
-cb3788d feat: 建立 Trae 接入安全骨架与协议研究基线
-f389acc feat: 完善 Trae Raw Chat 探测与能力模型
-```
-
-当前新版SOLO远程实现、桥接、测试和文档尚未再次提交。提交前必须重新运行`pnpm run check`与秘密扫描。
-
-## DSH Desktop接入状态
-
-尚未完成真实DSH Desktop端到端安装验证。
+**尚未完成真实 DSH Desktop 端到端安装验证**（这是当前最大的未验证项）。
 
 已确认：
 
-- DSH Desktop位于`/Applications/DSH Desktop.app`（当前 v2.0.3 运行中）。
-- desktop profile位于`~/.dsh/profiles/desktop`。
-- profile使用本地`link:`插件的既有模式（如`dsh-sub-cli`、`dsh-subagent-default-model`）。
-- `dsh`命令当前不在会话PATH。
-- 已定位内部CLI入口：DSH Desktop打包的`@deepseek-ai/dsh`包，bin为`lib/bin.js`。
-  可通过应用自带Node直接运行：
-  `node "/Applications/DSH Desktop.app/Contents/Resources/app.asar.unpacked/node_modules/@deepseek-ai/dsh/lib/bin.js" plugin --profile desktop add <path>`
-  `plugin`子命令转发到profile目录的pnpm（应用自带 pnpm 11.8.0）。帮助示例确认：
-  `dsh plugin --profile tui add <package>`。
-- 已确认本项目根级`package.json`布局（`lib/`+`cordis.patch.yml`）与已安装的
-  `dsh-workbuddy-connect`（npm 0.2.3）一致，可被DSH安装加载。
-- 当前插件已加入desktop profile（`dsh plugin --profile desktop add <repo>`，2026-08-28）。
-  - `~/.dsh/profiles/desktop/package.json`：`dependencies["dsh-connect-trae"] = "link:/Users/<user>/DshProject/dsh-connect-trae"`。
-  - `dsh.profile.bundles` 已自动包含 `dsh-connect-trae`（bundle reconcile 已纳入 `cordis.patch.yml` 的 `dsh-connect-trae` 行）。
-  - `node_modules/dsh-connect-trae` 为软链接指向项目根。
-  - 安装采用正式 CLI，未直接手改 package.json。
-  - 尚未重启 DSH Desktop，未做真实 E2E 对话。
-
-不要直接手改`~/.dsh/profiles/desktop/package.json`，应先定位DSH Desktop实际CLI入口，使用正式：
+- desktop profile 在 `~/.dsh/profiles/desktop`。
+- 插件以 `link:` 方式装在 profile 里，指向 B 副本（见 §0）。
+- profile 用本地 `link:` 插件的既有模式；`dsh.profile.bundles` 已自动包含 `dsh-trae-connect`（bundle reconcile 吃的是 `cordis.patch.yml`）。
+- 不要直接手改 `~/.dsh/profiles/desktop/package.json`，走正式 CLI：
 
 ```text
-dsh plugin --profile desktop add /Users/<user>/DshProject/dsh-connect-trae
+dsh plugin --profile desktop add <仓库绝对路径>
 ```
 
-或等价受控命令，让DSH自动完成bundle reconcile。安装后需要重启DSH Desktop，再验证Provider模型目录和真实对话。
+- 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。
+- 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
 
-## 下一步
+## 6. 下一步（待用户确认，涉及重启 DSH 与消耗 Trae 额度）
 
-已完成的步骤：
+- ② 重启 DSH Desktop（会中断当前运行中的应用）。
+- ③ 确认模型选择器出现 Trae 模型。
+- ④ 用 `trae / DeepSeek-V4-Flash` 完成一次短对话（消耗 Trae 额度）。
+- ⑤ 验证请求取消、认证过期与错误显示。
+- ⑥ 网页登录在真实浏览器里跑通一次（授权 → 回调 → 写凭据 → 模型可对话），并单独验一次"所有回调端口被拒 → MANUAL 粘贴"分支。
 
-- ① 定位DSH Desktop内部CLI入口（见上文"DSH Desktop接入状态"）。
-- ⑦ 运行完整检查与秘密扫描：`pnpm run check`通过（18测试文件、54测试、构建成功）；仓库无真实JWT/token/env泄漏。
-- ⑧ 提交新版SOLO远程实现（commit `4ca5b4d`）。
+## 7. 已知限制
 
-待用户确认的步骤（涉及运行中DSH Desktop、desktop profile修改与Trae额度消耗）：
+- 网页登录只签**个人 Trae CN 账号**。本版本已移除企业面板（`trae-enterprise`），原先「企业面板不挂网页登录入口」这一条不再是需要维护的分支；跨区凭据在本地被拒绝、不向境外网关发请求的规则见 README 的区域自动识别一节。
+- Raw Chat v2（`/api/ide/v2/llm_raw_chat`）仍为默认关闭的研究路径。
+- 新版远程 API 请求体**还没接入 reasoning effort 字段**；只有模型元数据明确公布某档位时才向 DSH 暴露该档位。
+- 思考强度的实际档位列表尚未从新版远程模型元数据中恢复。
+- 新版 SOLO 是云端 Agent 会话，远程部分跑在字节云端沙箱里，不能直接访问用户本地文件系统；DSH 本地工具仍由 DSH 执行。
+- 不得宣传完整工具调用或完整流式能力，直到真实 DSH E2E 验证完成。
 
-- ② 以`link:`方式安装当前项目到desktop profile —— **已完成**（正式CLI安装，未重启、未对话）。
-- ③ 重启DSH Desktop（会中断当前运行中的应用）。
-- ④ 确认模型选择器出现Trae模型。
-- ⑤ 通过DSH选择`trae / DeepSeek-V4-Flash`完成短对话（消耗Trae额度）。
-- ⑥ 验证请求取消、认证过期和错误显示。
-
-## 已知限制
-
-- 新版SOLO是云端Agent会话，不等价于纯模型Raw Chat；当前桥接只提取最终回答。
-- 远程会话在字节云端沙箱运行，不能直接访问用户本地文件系统；DSH本地工具仍由DSH执行。
-- 当前桥接是轮询后一次性输出OpenAI SSE文本chunk，不是真正逐token流。
-- 结构化工具调用在新版remote会话中尚未映射回DSH工具系统。
-- 思考强度具体档位尚未从新版远程模型元数据中恢复。
-- 不得宣传完整工具调用或完整流式能力，直到真实DSH E2E验证完成。
-
-## 用量管理调查（2026-08-28）
-
-详见 `docs/USAGE_API_RESEARCH.md`。要点：
-
-- 用 `Cloud-IDE-JWT` 凭据可直接调 `api.trae.cn` 的 `pay/ug` 接口，只读、不消耗积分。
-- **已拿到**：总可用额度（`total 7500 - consumed 5879.63 = 可用 1620.37`，与 Solo「用量管理」截图精确一致）、各项积分来源（老用户/签到/登录赠送/免费）、计费状态、活动规则、签到状态。
-- **未拿到**：每笔消费明细表（`query_user_usage_group_by_session` 返回 200 但 `total:0`，且带 `usage_type` 返回 400）。判断明细属另一产品端/需网页登录态，不继续无依据试错。
-- 已把拿得到的额度/积分/签到/活动封装为 `src/usage.ts` 的 `TraeUsageClient`（只读），`pnpm run check` 通过并真实验证（总可用 1620.37）。
-- 已新增插件设置卡片展示 Trae 用量（**样式对齐 `dsh-subagent-default-model`**：带 LD 品牌图标、`dsm-plugin-card` 卡片外壳、同款按钮与 `--dsw-alias-*` 调色板）：
-  - Host：`src/web-status.ts` 的 webServer 只读路由 `/plugins/dsh-connect-trae/usage`
-  - Client：`src/client/` 折叠卡片（settings.plugin.item，key=trae），构建产出 `lib/client.js`
-  - 插件的两个对外展示面 = ①插件设置卡片（用量）+ ②模型选择器（trae provider）
-- 对外形象已对齐：README 双语、CHANGELOG、RELEASING、LICENSE、CI、package.json 元数据。
-
-> ⚠️ 卡片是新增的 client 端，已安装到 desktop profile 的 link 版本需要**重启 DSH Desktop** 才能在「插件配置」里看到「DSH Connect Trae」卡片并展示用量。
-
-## 文档索引
+## 8. 文档索引
 
 - `DEVELOPMENT.md`
-- `docs/ANALYSIS.md`
-- `docs/ANALYSIS_CONCLUSION.md`
-- `docs/PROTOCOL_EVIDENCE.md`
-- `docs/ARCHITECTURE_DECISION.md`
-- `docs/SOLO_ROUTE_DECISION.md`
-- `docs/RAW_CHAT_PROGRESS.md`
-- `docs/USAGE_API_RESEARCH.md`
-- `docs/IMPLEMENTATION_PLAN.md`
-- `docs/PUBLIC_RELEASE_GUIDE.md`
+- `docs/ANALYSIS.md`、`docs/ANALYSIS_CONCLUSION.md`
+- `docs/PROTOCOL_EVIDENCE.md`、`docs/ARCHITECTURE_DECISION.md`、`docs/SOLO_ROUTE_DECISION.md`
+- `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
+- `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
+- `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
+- `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`

@@ -73,32 +73,33 @@ describe('TraeSoloRemoteCatalogClient', () => {
 })
 
 describe('region-scoped directory gateway', () => {
-  it('routes an international credential to coresg with its portal headers', async () => {
+  it('refuses an international credential without reading its directory', async () => {
     const intlCredential: TraeCredential = {
       accessToken: 'token', userId: 'uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-      expiresAtMs: Date.now() + 1000, edition: 'solo-sg', source: 'desktop',
+      expiresAtMs: Date.now() + 1000, edition: 'solo', source: 'desktop',
     }
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ code: 0, data: { list: [
       { function: 'solo_agent_remote', models: [{ name: 'gpt-5.4', display_name: 'GPT-5.4', multimodal: true }] },
     ] } }), { status: 200 }))
     const client = new TraeSoloRemoteCatalogClient({ credential: async () => intlCredential, fetchImpl: fetchImpl as unknown as typeof fetch })
-    await expect(client.fetchModels()).resolves.toHaveLength(1)
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe(`https://coresg-normal.trae.ai/api/remote/v1/models?functions=${TRAE_REMOTE_DIRECTORY_FUNCTIONS.ai.join(',')}`)
-    const headers = (fetchImpl.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>
-    expect(headers['Referer']).toBe('https://coresg-normal.trae.ai/')
-    expect(headers['x-preferenced-language']).toBe('en')
-    expect(headers['x-trae-user-timezone']).toBe('Asia/Singapore')
+    // The SG directory gateway is gone from this build, so the claim that
+    // survives is the guard: a foreign credential is refused locally and the
+    // spy proves no request was built at all.
+    await expect(client.fetchModels()).rejects.toThrow(/does not serve/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it('asks the ai directory for chat_v3, its only source of three callable models', async () => {
-    // Measured 2026-10-01 (issue #19 follow-up): deepseek-v3.2,
-    // gemini-3-flash-premium and gemini_2.5_flash_premium appear in NO other
-    // group, and all three answer normally through llm_utils_chat under
-    // chat_v3. Discovery alone does not expose them — the wire join does — but
-    // without the group they could never be discovered at all.
+  it('asks chat_v3 on the CN directory, its only source of three callable models', async () => {
+    // Measured 2026-10-01 (issue #19 follow-up) on the SG directory, and the
+    // same three ids are CN-side too: deepseek-v3.2, gemini-3-flash-premium and
+    // gemini_2.5_flash_premium appear in NO other group, and all three answer
+    // through llm_utils_chat under chat_v3. Discovery alone does not expose
+    // them — the wire join does — but without the group they could never be
+    // discovered at all. Pinned on CN because that is the only directory this
+    // build reads.
     const intlCredential: TraeCredential = {
-      accessToken: 'token', userId: 'uid', host: 'https://growsg-normal.trae.ai', userRegion: 'SG',
-      expiresAtMs: Date.now() + 1000, edition: 'solo-sg', source: 'desktop',
+      accessToken: 'token', userId: 'uid', host: 'https://trae-api-cn.mchost.guru', userRegion: 'CN',
+      expiresAtMs: Date.now() + 1000, edition: 'cn', source: 'desktop',
     }
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ code: 0, data: { list: [
       { function: 'chat_v3', models: [{ name: 'deepseek-v3.2', display_name: 'DeepSeek-V3.2' }] },
@@ -331,16 +332,16 @@ describe('catalog host fallback', () => {
       expect(fetchImpl.mock.calls).toHaveLength(1)
     })
 
-    it('never asks a host that serves another region, even with a tenant credential', async () => {
-      // `DSH_TRAE_TENANT_IN_CONSUMER` is an env flag with no region, so an `ai`
-      // panel used to send the CN tenant request on every refresh: a 401 the
-      // union skipped silently, but a wasted request each time.
+    it('never asks the extra host for a credential it cannot serve, even a tenant one', async () => {
+      // `DSH_TRAE_TENANT_IN_CONSUMER` is an env flag with no region, so a
+      // foreign panel used to send the CN tenant request on every refresh: a
+      // 401 the union skipped silently, but a wasted request each time. The
+      // guard now sits EARLIER — a foreign credential is refused before any
+      // base is chosen — so the assertion is "not even the primary was asked".
       const PRIMARY = 'https://coresg-normal.trae.ai/api/remote/v1'
-      const fetchImpl = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify({ code: 0, data: { list: [
+      const fetchImpl = vi.fn(async (_url: string | URL | Request) => new Response(JSON.stringify({ code: 0, data: { list: [
         { function: 'solo_work_remote', models: [{ name: 'glm-5.3', display_name: 'GLM-5.3' }] },
       ] } }), { status: 200 }))
-      // An `ai` credential resolves `regionOfCredential` to `ai`; the extra host
-      // declares it serves `cn`, so it must not be asked.
       const aiCredential: TraeCredential = { ...tenantCredential, host: PRIMARY }
       const aiClient = new TraeSoloRemoteCatalogClient({
         credential: async () => aiCredential,
@@ -349,10 +350,10 @@ describe('catalog host fallback', () => {
         unionRegion: 'cn',
         fetchImpl: fetchImpl as unknown as typeof fetch,
       })
-      await aiClient.fetchModels()
-      expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual([`${PRIMARY}/models?functions=${TRAE_REMOTE_DIRECTORY_FUNCTIONS.ai.join(',')}`])
-      expect(fetchImpl.mock.calls.some(([url]) => String(url).startsWith(TENANT))).toBe(false)
-      // The same configuration DOES ask it for a cn credential.
+      await expect(aiClient.fetchModels()).rejects.toThrow(/does not serve/)
+      expect(fetchImpl).not.toHaveBeenCalled()
+
+      // The same configuration DOES ask the extra host for a CN credential.
       const cnClient = new TraeSoloRemoteCatalogClient({
         credential: async () => tenantCredential,
         unionBaseUrls: [TENANT],

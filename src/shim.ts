@@ -308,7 +308,7 @@ export function createTraeShim(options: TraeShimOptions): TraeShim {
         const raw = (await readBody(req)).toString('utf8')
         try { JSON.parse(raw) } catch { return writeError(res, 400, 'invalid_json', 'Request body must be valid JSON') }
         const parsed = JSON.parse(raw) as { model?: unknown; messages?: unknown[]; tools?: unknown[]; temperature?: unknown; reasoning_effort?: unknown; max_tokens?: unknown }
-        options.logger?.warn('dsh-connect-trae: chat request received', {
+        options.logger?.warn('dsh-trae-connect: chat request received', {
           model: parsed.model,
           messages: Array.isArray(parsed.messages) ? parsed.messages.map(message => (typeof message === 'object' && message !== null ? (message as Record<string, unknown>)['role'] ?? '?' : '?')) : '(none)',
           toolCount: Array.isArray(parsed.tools) ? parsed.tools.length : 0,
@@ -334,7 +334,7 @@ export function createTraeShim(options: TraeShimOptions): TraeShim {
           const record = error instanceof Error
             ? { name: error.name, message: error.message, cause: error.cause ? String(error.cause) : undefined }
             : String(error)
-          options.logger?.warn('dsh-connect-trae: upstream stream failed', record)
+          options.logger?.warn('dsh-trae-connect: upstream stream failed', record)
           if (!res.writableEnded) {
             // Issue #85: a failure Trae reported INSIDE the stream must survive the
             // loopback boundary as a failure, not as a short 200.
@@ -389,7 +389,7 @@ export function createTraeShim(options: TraeShimOptions): TraeShim {
       }
       writeError(res, 404, 'not_found', `No such route: ${req.method} ${url}`)
     } catch (error: unknown) {
-      options.logger?.error('dsh-connect-trae: shim request failed', error)
+      options.logger?.error('dsh-trae-connect: shim request failed', error)
       if (!res.headersSent) writeError(res, 500, 'internal', 'Internal shim error')
       else if (!res.writableEnded) res.end()
     }

@@ -160,7 +160,7 @@ describe('Windows verification: the script actually runs', () => {
     expect(run.stderr).not.toContain('Only URLs with a scheme in')
 
     // It must get all the way to a verdict, not merely avoid that one error.
-    expect(run.stdout).toContain('dsh-connect-trae · Windows 真机验证')
+    expect(run.stdout).toContain('dsh-trae-connect · Windows 真机验证')
     expect(run.stdout).toContain('结论：')
     // An empty machine is a legitimate FAILURE (0 candidates found), so the
     // exit code is deliberately not asserted here — what matters is that the

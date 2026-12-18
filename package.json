@@ -1,10 +1,10 @@
 {
-  "name": "dsh-connect-trae",
-  "displayName": "DSH Connect Trae",
-  "description": "把本机登录的 Trae 模型接入 DeepSeek Harness：国内版与国际版双供应商并行，提供用量/积分概览与每日签到领取。",
-  "version": "4.19.21",
-  "author": "dingminhua",
-  "copyright": "Copyright (c) 2026 LaoDing",
+  "name": "dsh-trae-connect",
+  "displayName": "DSH Trae Connect",
+  "description": "把 Trae 国内版模型接入 DeepSeek Harness：提供用量/积分概览与每日签到领取。· fork 版：新增网页登录（免装 Trae 桌面端）与 dsh-trae-connect 改名。",
+  "version": "4.20.0",
+  "author": "abner",
+  "copyright": "Copyright (c) 2026 abner (dsh-trae-connect fork) · Copyright (c) 2026 LaoDing (original dsh-connect-trae)",
   "license": "MIT",
   "keywords": [
     "dsh-plugin",
@@ -20,7 +20,10 @@
   },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
-  "icon": "icons/dsh-connect-trae-128.png",
+  "bin": {
+    "dsh-trae-connect": "lib/cli.js"
+  },
+  "icon": "icons/dsh-trae-connect-128.png",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
@@ -79,11 +82,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dingminhua/dsh-connect-trae.git"
+    "url": "git+https://github.com/zhaov2012/dsh-trae-connect.git"
   },
-  "homepage": "https://github.com/dingminhua/dsh-connect-trae#readme",
+  "homepage": "https://github.com/zhaov2012/dsh-trae-connect#readme",
   "bugs": {
-    "url": "https://github.com/dingminhua/dsh-connect-trae/issues"
+    "url": "https://github.com/zhaov2012/dsh-trae-connect/issues"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.4 <5.0.0",
@@ -135,5 +138,14 @@
     "tsdown": "^0.22.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.8"
-  }
+  },
+  "contributors": [
+    {
+      "name": "abner"
+    },
+    {
+      "name": "LaoDing",
+      "url": "https://github.com/dingminhua"
+    }
+  ]
 }

@@ -2,12 +2,14 @@
 
 ## 基准项目
 
-`dsh-connect-trae` 的对外展示和发布流程参考团队项目：
+`dsh-trae-connect` 的对外展示和发布流程参考团队项目：
 
 - 仓库：<https://github.com/dingminhua/dsh-subagent-default-model>
 - 本机目录：`../dsh-subagent-default-model`
 
 这里只复用其成熟的发布工程思路，不复制其内部程序结构。
+
+这个基准项目**不随本 fork 改名**：它仍以原仓库名存在，本 fork 的改名只涉及 `dsh-trae-connect` 自己的仓库与 npm 包。
 
 ## README 结构
 
@@ -102,7 +104,7 @@ package.json           # npm 自动包含
 
 提交给 [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 市场（`contributing.md` 为唯一权威流程，以下为要点）：
 
-- **提交位置**：PR 需要在市场仓库的 **`data/plugins/<owner>__<repo>.yml`** 放下一个 yml（不是本项目 `awesome-dsh-plugin-submission/` 目录——那只是本地草稿，提交时以市场仓库 `data/plugins/` 为准）。yml 只含 `url` / `name` / `category` / `description`（见现有草稿 `awesome-dsh-plugin-submission/dingminhua__dsh-connect-trae.yml`）。
+- **提交位置**：PR 需要在市场仓库的 **`data/plugins/<owner>__<repo>.yml`** 放下一个 yml（不是本项目 `awesome-dsh-plugin-submission/` 目录——那只是本地草稿，提交时以市场仓库 `data/plugins/` 为准）。yml 只含 `url` / `name` / `category` / `description`（见现有草稿 `awesome-dsh-plugin-submission/zhaov2012__dsh-trae-connect.yml`）。
 - **README 必须生成、禁止手编**：市场仓库两个 README 由脚本生成，提交 yml 后需在其仓库执行 `npm ci` + `node scripts/generate-readme.mjs`，把生成的 README 与 yml 一起提交。手工编辑 README 是常见打回原因。
 - **硬性要求自检**：`package.json` 声明 `dsh.bundle`（仅 `dsh.client` 会被拒）；仓库满 1 天且提交数 ≥ 10；仓库带 `dsh-plugin` topic；`description.en` 必填、描述属实、不带营销词；`category` 从指南给定的取值里选最贴切的。
 - **截图声明位置**：市场截图在**自己仓库**根目录的 `screenshots.json` 声明（相对路径，1-8 张，见仓库根 `screenshots.json`）；绝对 URL 只接受 GitHub 托管。市场仓库的 `data/screenshots.json` 是旧条目回退文件，**禁止新增键**，也不要在本地造 `screenshots-entry.json` 之类的映射文件。

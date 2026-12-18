@@ -98,7 +98,7 @@ const probe = (seat: { entries: unknown } | undefined) =>
 
 /** The option bag every route test needs: a label thunk and a no-op fallback. */
 function routeOptions(extra: Partial<Parameters<typeof openPluginSettingsPage>[1]> = {}) {
-  return { label: () => 'dsh-connect-trae', ...extra }
+  return { label: () => 'dsh-trae-connect', ...extra }
 }
 
 /** A settings panel carrying the given nav-row labels. */
@@ -137,7 +137,7 @@ describe('openPluginSettingsPage: route 1, the shell store seat', () => {
     expect(seat.openSection).toHaveBeenCalledWith(TRAE_SETTINGS_ID)
     // The id must be the SAME string the page registers under, or the dialog
     // opens on the shell's fallback section and no error says so.
-    expect(TRAE_SETTINGS_ID).toBe('dsh-connect-trae')
+    expect(TRAE_SETTINGS_ID).toBe('dsh-trae-connect')
     // `open` alone would land on whatever section was last active; `openSection`
     // is the specific seam and must not be bypassed by the fallback.
     expect(seat.open).not.toHaveBeenCalled()
@@ -160,7 +160,7 @@ describe('openPluginSettingsPage: route 1, the shell store seat', () => {
     // row, so the user lands on the page the button names.
     document.body.innerHTML = ''
     let jumped = 0
-    const panel = panelWith(['通用', 'dsh-connect-trae', '插件'])
+    const panel = panelWith(['通用', 'dsh-trae-connect', '插件'])
     document.body.append(panel)
     panel.children[1]?.addEventListener('click', () => { jumped += 1 })
 
@@ -235,7 +235,7 @@ describe('openPluginSettingsPage: route 2, driving the chrome', () => {
   it('clicks this plugin\'s row when the panel is already open', () => {
     document.body.innerHTML = ''
     let jumped = 0
-    const panel = panelWith(['通用', 'dsh-connect-trae', '插件'])
+    const panel = panelWith(['通用', 'dsh-trae-connect', '插件'])
     document.body.append(panel)
     panel.children[1]?.addEventListener('click', () => { jumped += 1 })
 
@@ -253,7 +253,7 @@ describe('openPluginSettingsPage: route 2, driving the chrome', () => {
     const button = trigger('false')
     button.addEventListener('click', () => {
       triggerClicks += 1
-      document.body.append(panelWith(['通用', 'dsh-connect-trae']))
+      document.body.append(panelWith(['通用', 'dsh-trae-connect']))
     })
     document.body.append(button)
 
@@ -269,7 +269,7 @@ describe('openPluginSettingsPage: route 2, driving the chrome', () => {
     const button = trigger('true')
     button.addEventListener('click', () => { triggerClicks += 1 })
     document.body.append(button)
-    document.body.append(panelWith(['dsh-connect-trae']))
+    document.body.append(panelWith(['dsh-trae-connect']))
 
     openPluginSettingsPage(() => undefined, routeOptions({ schedule: flush }))
     expect(triggerClicks, 'an already-open panel was toggled shut').toBe(0)
@@ -282,7 +282,7 @@ describe('openPluginSettingsPage: route 2, driving the chrome', () => {
     document.body.innerHTML = ''
     let right = 0
     let wrong = 0
-    const panel = panelWith(['模型与预设', 'dsh-connect-trae'])
+    const panel = panelWith(['模型与预设', 'dsh-trae-connect'])
     document.body.append(panel)
     panel.children[0]?.addEventListener('click', () => { wrong += 1 })
     panel.children[1]?.addEventListener('click', () => { right += 1 })
@@ -325,12 +325,12 @@ describe('openPluginSettingsPage: route 2, driving the chrome', () => {
   it('re-reads the label on every press, so a language switch still matches', () => {
     document.body.innerHTML = ''
     let jumped = 0
-    const panel = panelWith(['dsh-connect-trae'])
+    const panel = panelWith(['dsh-trae-connect'])
     document.body.append(panel)
     panel.children[0]?.addEventListener('click', () => { jumped += 1 })
 
     let language = 'zh'
-    const label = (): string => (language === 'zh' ? 'dsh-connect-trae' : 'Trae')
+    const label = (): string => (language === 'zh' ? 'dsh-trae-connect' : 'Trae')
     expect(openPluginSettingsPage(() => undefined, routeOptions({ label, schedule: flush }))).toBe(true)
     expect(jumped).toBe(1)
 
@@ -378,37 +378,25 @@ describe('the panel header carries a SETTINGS button', () => {
     await waitFor(() => { expect(document.querySelector('[role="dialog"]')).toBeNull() })
   })
 
-  it('is drawn on the INTERNATIONAL panel too, not just the CN one', async () => {
-    // The report that asked for this (m01198) was about the GLOBAL panel — it
-    // read 「Trae 国际版套餐」 and its rows carried plans, not balances. The
-    // header is shared, but "shared" is an assumption a test should hold: the two
-    // regions already diverge in the table (a plan column, a different fetch
-    // route), so a future edit could easily make the button CN-only by accident.
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
-      status: 'signed-in',
-      accountId: 'ai-1',
-      accountName: 'dingminhua',
-      tokenExpiresAtMs: Date.now() + 3_600_000,
-      region: 'ai',
-      accounts: [
-        { id: 'ai-1', accountName: 'dingminhua', edition: 'sg', region: 'ai', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
-      ],
-      models: [],
-      enabledModelIds: [],
-      payStatus: { isDollarUsageBilling: true, hasPackage: false, inTrial: false, trialEndTimeMs: 0, payIdentity: 5, payIdentityStr: 'Free' },
-    }), { status: 200 }))
+  it('draws no panel at all for the INTERNATIONAL provider, so no settings button either', async () => {
+    // CN-ONLY: this used to open the GLOBAL panel (「Trae 国际版套餐」, plan
+    // column, its own fetch route) and assert the header's settings button was
+    // there beside that title. Both the panel and its route are gone, so the
+    // assumption worth holding is the opposite one: `trae-global` is not a
+    // provider this build serves, the readout declines to render, and a settings
+    // button must therefore not appear for a panel that does not exist.
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ status: 'signed-out' }), { status: 200 }))
     const onOpenSettings = vi.fn(() => true)
+    // No `region` prop: `TraeRegion` is `'cn'` in this fork, so there is no
+    // international region to name. The provider alone is what declines.
     const { container } = render(
-      <ComposerPoints t={t} provider="trae-global" region="ai" onOpenSettings={onOpenSettings} />,
+      <ComposerPoints t={t} provider="trae-global" onOpenSettings={onOpenSettings} />,
     )
-    await openPanel(container)
+    await waitFor(() => { expect(container.innerHTML).toBe('') })
 
-    // It is the INTERNATIONAL panel that is open (its own aria-label), and the
-    // settings control is there beside that title.
-    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('composer.panelTitleGlobal')
-    expect(settingsButton()).not.toBeNull()
-    fireEvent.click(settingsButton() as HTMLButtonElement)
-    expect(onOpenSettings).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(settingsButton()).toBeNull()
+    expect(onOpenSettings).not.toHaveBeenCalled()
   })
 
   it('is NOT drawn when no route was injected', async () => {

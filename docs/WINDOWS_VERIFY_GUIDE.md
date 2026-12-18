@@ -1,6 +1,6 @@
 # Windows 真机验证指引
 
-> 给需要在 Windows 上确认「dsh-connect-trae 到底能不能读到 Trae 登录」的人。
+> 给需要在 Windows 上确认「dsh-trae-connect 到底能不能读到 Trae 登录」的人。
 > 对应 README 的「Windows 说明」与 `docs/WINDOWS_TOKEN_PROBE.md`。
 
 ## 状态：已有一台真机通过（2026-09-26）
@@ -73,19 +73,19 @@
 node scripts/verify-windows.mjs
 ```
 
-**从 npm 装的插件**（README 的 `dsh plugin add dsh-connect-trae`）脚本在 DSH
+**从 npm 装的插件**（README 的 `dsh plugin add dsh-trae-connect`）脚本在 DSH
 profile 的 `node_modules` 里，路径取决于 `$DSH_HOME`（默认 `~\.dsh`）：
 
 ```powershell
 # 脚本随包分发，所以从已安装的包目录里跑即可
-node "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-connect-trae\scripts\verify-windows.mjs"
+node "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-trae-connect\scripts\verify-windows.mjs"
 ```
 
 若你的 profile 名不是 `desktop`，或设了 `DSH_HOME`，用这条定位（列出现装版本）：
 
 ```powershell
 Get-ChildItem -Path "$env:USERPROFILE\.dsh\profiles" -Directory |
-  ForEach-Object { Join-Path $_.FullName 'node_modules\dsh-connect-trae\scripts\verify-windows.mjs' } |
+  ForEach-Object { Join-Path $_.FullName 'node_modules\dsh-trae-connect\scripts\verify-windows.mjs' } |
   Where-Object { Test-Path $_ }
 ```
 
@@ -166,7 +166,7 @@ Get-ChildItem -Path "$env:USERPROFILE\.dsh\profiles" -Directory |
 脱敏规则有 11 条单元测试（`tests/redact.spec.ts`），同时断言「敏感值必须消失」
 与「诊断信息必须保留」。
 
-贴的地方：<https://github.com/dingminhua/dsh-connect-trae/issues>
+贴的地方：<https://github.com/zhaov2012/dsh-trae-connect/issues>
 
 > 走手动流程（`docs/WINDOWS_TOKEN_PROBE.md` 的五步）时**没有**自动脱敏，
 > 贴之前请自己把 `C:\Users\<你的名字>\` 改成 `C:\Users\<user>\`。

@@ -11,7 +11,6 @@ import {
   discoveredCatalog,
   FALLBACK_CONTEXT_WINDOW,
   FALLBACK_TRAE_MODELS,
-  FALLBACK_TRAE_MODELS_AI,
   fallbackModelsFor,
   isPromotableWireModel,
   mergeTraeModelSources,
@@ -52,7 +51,7 @@ describe('Trae catalog', () => {
     // never run through `dropDeadModels`, so it must not advertise a row that
     // `llm_utils_chat` would reject. `auto` was such a row: it is not a Trae
     // config_name, so selecting it failed with 4001.
-    for (const region of ['cn', 'ai'] as const) {
+    for (const region of ['cn'] as const) {
       for (const model of fallbackModelsFor(region)) {
         expect(model.id).not.toBe('auto')
         expect(model.id.trim()).not.toBe('')
@@ -722,44 +721,31 @@ describe('withChatCallableFunctions', () => {
     expect(callable.map(model => model.wireFunction)).toEqual(['solo_work_remote', undefined, undefined, undefined, 'chat_v3'])
   })
 
-  it('respects the region list (solo_coder is chat for cn but not for ai)', () => {
+  it('respects the region list (solo_coder is chat for cn)', () => {
     const rows = [{ id: 'glm-5', name: 'GLM-5', wireFunction: 'solo_coder' }]
     expect(withChatCallableFunctions(rows, TRAE_DIRECTORY_FUNCTIONS['cn'])[0]?.wireFunction).toBe('solo_coder')
-    expect(withChatCallableFunctions(rows, TRAE_DIRECTORY_FUNCTIONS['ai'])[0]?.wireFunction).toBeUndefined()
+    // A function the region does not list is demoted to a plain remote row, so
+    // a stale `wireFunction` cannot claim callability the directory denies.
+    expect(withChatCallableFunctions(rows, ['solo_work_remote'])[0]?.wireFunction).toBeUndefined()
   })
 })
 
-describe('region-scoped fallback directories', () => {
-  it('keeps one fallback list per region and never shares a roster', () => {
+describe('the CN fallback directory', () => {
+  it('serves the verified CN roster for the only region this build has', () => {
+    // This build serves the domestic service only, so `fallbackModelsFor`
+    // ignores its argument and every call gets the CN list. The roster itself
+    // is the live `api.trae.cn` capture; all entries default to text-only
+    // input: image stays the user's explicit opt-in via imageModelIds.
     expect(fallbackModelsFor('cn')).toBe(FALLBACK_TRAE_MODELS)
-    expect(fallbackModelsFor('ai')).toBe(FALLBACK_TRAE_MODELS_AI)
-    // The CN roster has no Gemini/GPT/MiniMax entries; the ai roster has no
-    // GLM/DeepSeek entries. An account must never see the other region's list.
-    expect(FALLBACK_TRAE_MODELS.map(model => model.id)).not.toContain('gemini-3.1-pro')
-    expect(FALLBACK_TRAE_MODELS.map(model => model.id)).not.toContain('gpt-5.4')
-    expect(FALLBACK_TRAE_MODELS_AI.map(model => model.id)).not.toContain('glm-5.2')
-    expect(FALLBACK_TRAE_MODELS_AI.map(model => model.id)).not.toContain('DeepSeek-V4-Pro-Official')
-  })
-
-  it('captures the verified international roster from the live directory', () => {
-    // Snapshot of coresg-normal.trae.ai/api/remote/v1/models, 2026-09-15
-    // (docs/INTL_SG_EVIDENCE.md §3). All entries default to text-only input:
-    // image stays the user's explicit opt-in via imageModelIds.
-    expect(FALLBACK_TRAE_MODELS_AI.map(model => model.id)).toEqual([
-      'gemini-3.1-pro', 'gemini-3-flash-solo', 'minimax-m3', 'minimax-m2.7', 'kimi-k2.5', 'gpt-5.4', 'gpt-5.2',
+    expect(FALLBACK_TRAE_MODELS.map(model => model.id)).toEqual([
+      'DeepSeek-V4-Flash-Official', 'DeepSeek-V4-Pro-Official', 'glm-5.2', 'kimi-k2.6',
     ])
-    expect(FALLBACK_TRAE_MODELS_AI.every(model => model.input === undefined)).toBe(true)
-    // Measured windows from the same capture — a route with no live directory
-    // (no international install) is served straight from this list.
-    expect(Object.fromEntries(FALLBACK_TRAE_MODELS_AI.map(model => [model.id, model.contextWindow]))).toEqual({
-      'gemini-3.1-pro': 200_000,
-      'gemini-3-flash-solo': 200_000,
-      'minimax-m3': 200_000,
-      'minimax-m2.7': 200_000,
-      'kimi-k2.5': 200_000,
-      'gpt-5.4': 272_000,
-      'gpt-5.2': 272_000,
-    })
+    expect(FALLBACK_TRAE_MODELS.every(model => model.input === undefined)).toBe(true)
+    // The dropped international roster must not come back by accident: these
+    // ids only ever existed on the `trae-global` provider.
+    for (const id of ['gemini-3.1-pro', 'gemini-3-flash-solo', 'gpt-5.4', 'gpt-5.2', 'minimax-m3', 'minimax-m2.7']) {
+      expect(FALLBACK_TRAE_MODELS.map(model => model.id)).not.toContain(id)
+    }
   })
 })
 
@@ -770,7 +756,7 @@ describe('every served model is sized for DSH', () => {
   // model — it takes a whole region offline. That is what happened for users
   // with no international install: `trae-global` is served from the AI fallback.
   it('sizes every fallback row in both regions with a positive integer', () => {
-    for (const region of ['cn', 'ai'] as const) {
+    for (const region of ['cn'] as const) {
       for (const model of fallbackModelsFor(region)) {
         expect(Number.isInteger(model.contextWindow), `${region}/${model.id} needs an integer contextWindow`).toBe(true)
         expect(model.contextWindow!, `${region}/${model.id} needs contextWindow > 0`).toBeGreaterThan(0)
@@ -861,7 +847,7 @@ describe('only callable models are ever served', () => {
   })
 
   it('never lists an IDE-only model in either fallback roster', () => {
-    for (const region of ['cn', 'ai'] as const) {
+    for (const region of ['cn'] as const) {
       for (const model of fallbackModelsFor(region)) {
         expect(IDE_ONLY).not.toContain(model.id)
         expect(IDE_ONLY).not.toContain(model.name)
@@ -870,7 +856,7 @@ describe('only callable models are ever served', () => {
   })
 
   it('keeps every fallback id non-empty and unique', () => {
-    for (const region of ['cn', 'ai'] as const) {
+    for (const region of ['cn'] as const) {
       const ids = fallbackModelsFor(region).map(model => model.id)
       expect(ids.every(id => id.trim() !== '')).toBe(true)
       expect(new Set(ids).size).toBe(ids.length)

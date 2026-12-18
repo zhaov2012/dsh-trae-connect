@@ -34,6 +34,7 @@
 import { describe, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { DEMO_NICKNAME, DEMO_NUMERIC_ID } from './demo-accounts.ts'
+import { PLUGIN_VERSION } from '../src/version.ts'
 
 /** Short names mixed with long ones: the promo capsule only interacts with long. */
 const MODEL_NAMES = [
@@ -81,6 +82,9 @@ function usageDocument(): Record<string, unknown> {
     refreshExpiresAtMs: Date.now() + 10 * 86_400_000,
     region: 'cn',
     enabled: true,
+    // Without this the card paints the "plugin files updated, host still old"
+    // banner over the top of the shot — a fixture artifact, not a product state.
+    runtimeVersion: PLUGIN_VERSION,
     accounts: [
       { id: 'account-1', accountName: DEMO_NUMERIC_ID, edition: 'cn', region: 'cn', source: 'desktop', tokenExpiresAtMs: Date.now() + 3_600_000, selected: true },
       { id: 'account-2', accountName: DEMO_NICKNAME, edition: 'solo', region: 'cn', source: 'cli', tokenExpiresAtMs: Date.now() + 7_200_000, selected: false },
@@ -193,8 +197,16 @@ describe('panels shot', () => {
       globalThis.fetch = (async (input: string | URL | Request) => {
         const url = String(input)
         if (url.includes('account-status')) {
+          const id = decodeURIComponent(/accountId=([^&]+)/.exec(url)?.[1] ?? 'account-1')
           return new Response(JSON.stringify({
-            id: 'account-1',
+            id,
+            // Without `credits` the 额度 column photographs blank — a fixture
+            // gap, not a product state (the real path always returns balances).
+            credits: {
+              total: 9_600, consumed: 3_141.28, available: 6_458.72, workAvailable: 0,
+              // Distinct figures per row: two identical balances read as a bug.
+              generalAvailable: id === 'account-1' ? 96.42 : 412,
+            },
             checkin: { checkedIn: false, didCheckedIn: false, credits: 150, enabled: true },
           }), { status: 200 })
         }
@@ -204,9 +216,10 @@ describe('panels shot', () => {
       const { container } = render(
         React.createElement(TraeUsageCard as never, { t, settingsScope: scope as never, view: 'page' }),
       )
-      // The usage read is a promise chain: let it land before looking for the
-      // section strip, which only exists once a document has arrived.
-      await new Promise(resolve => setTimeout(resolve, 60))
+      // The usage read is a promise chain, and the per-account status read hangs
+      // off a second effect after it lands: one tick is not enough for both, and
+      // a shot taken too early photographs the 额度 column empty.
+      await new Promise(resolve => setTimeout(resolve, 250))
       globalThis.fetch = originalFetch
 
       if (section !== 'accounts') {

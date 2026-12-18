@@ -140,7 +140,7 @@ function deps(options: {
 describe('the fast first-paint document (issue #77)', () => {
   it('builds a URL the route can parse, and one only a plain region query produces', () => {
     expect(withTraeRegionFastDetail(TRAE_USAGE_PATH, 'cn')).toBe(`${withTraeRegion(TRAE_USAGE_PATH, 'cn')}&detail=fast`)
-    expect(withTraeRegionFastDetail(TRAE_USAGE_PATH, 'enterprise')).toContain('region=enterprise')
+    expect(withTraeRegionFastDetail(TRAE_USAGE_PATH, 'cn')).toContain('region=cn')
   })
 
   it('recognises ONLY the exact fast value', () => {

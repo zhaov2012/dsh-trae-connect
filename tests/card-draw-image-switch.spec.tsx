@@ -139,29 +139,30 @@ describe('the 自主生图 switch on the card', () => {
     expect(cn.pool).toEqual({ enabled: true, order: ['account-1'] })
   })
 
-  it('refuses the international panel: the box is disabled and says why', async () => {
-    // Image generation has only been measured on Trae CN, so the AI panel must
-    // not offer a grant the Host would refuse anyway. Disabled + explained, not
-    // hidden: a missing switch reads as "the plugin forgot this panel".
+  it('offers the box on the only panel there is, enabled and explained', async () => {
+    // CN-ONLY: this used to be the mirror image — tick the AI panel, find the
+    // box DISABLED with `row.drawImageHintAi`, because image generation had
+    // only been measured on Trae CN. With one panel left, the refusal branch is
+    // unreachable (`DRAW_IMAGE_PANELS` and `TRAE_PANELS` are both `['cn']`), so
+    // the assertion that still means something is the positive one: the panel
+    // that IS measured must hand out a working box with the normal hint, never
+    // a disabled one carrying an "unverified" excuse.
     vi.stubGlobal('fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.includes(TRAE_USAGE_PATH)) return new Response(JSON.stringify(usageDocument()), { status: 200 })
       throw new Error(`unexpected fetch: ${url}`)
     })
-    const { scope } = makeScope({ regions: { ai: { enabled: true, drawImageEnabled: true } } })
+    const { scope } = makeScope({ regions: { cn: { enabled: true } } })
     render(<TraeUsageCard t={t} settingsScope={scope as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    fireEvent.click(await screen.findByRole('tab', { name: 'row.tabAi' }))
     fireEvent.click(await screen.findByRole('tab', { name: 'row.panelModels' }))
     await waitFor(() => { expect(drawImageSwitch()).toBeTruthy() })
 
     const box = drawImageSwitch()
-    expect(box.disabled).toBe(true)
-    // A stored tick does not survive the refusal either: the box shows the
-    // panel's refusal, never "checked but dead".
-    expect(box.checked).toBe(true)
-    expect(box.closest('label')?.textContent).toContain('row.drawImageHintAi')
-    expect(box.closest('label')?.getAttribute('title')).toBe('row.drawImageHintAi')
+    expect(box.disabled).toBe(false)
+    expect(box.closest('label')?.textContent).toContain('row.drawImageHint')
+    expect(box.closest('label')?.getAttribute('title')).toBe('row.drawImageHint')
+    expect(box.closest('label')?.textContent).not.toContain('row.drawImageHintUnavailable')
   })
 
   it('renders CHECKED from a stored grant, and unticks it back to false', async () => {

@@ -53,10 +53,8 @@ describe('the pool probe store', () => {
     expect(Object.keys(probes).sort()).toEqual([A, B])
   })
 
-  it('keeps each panel in its own file, since enterprise is measured separately', async () => {
+  it('keeps the panel probes in their own file, so nothing else is measured here', async () => {
     await writeTraePoolProbes('cn', { [A]: { outcome: 'ok', atMs: NOW } })
-    expect(await readTraePoolProbes('enterprise')).toEqual({})
-    await writeTraePoolProbes('enterprise', { [B]: { outcome: 'plan-gated', atMs: NOW } })
     expect(Object.keys(await readTraePoolProbes('cn'))).toEqual([A])
   })
 
