@@ -99,7 +99,10 @@ pnpm run verify:privacy     → exit 0，privacy verification passed (17 checks,
 branch  main
 remote  origin   https://github.com/zhaov2012/dsh-trae-connect.git
         upstream https://github.com/dingminhua/dsh-connect-trae.git
-diff    146 files changed, 5321 insertions(+), 3000 deletions(-)
+commit  edeba4e  feat: 网页登录 + 命令行登录 + 只留国内版 + 改名 dsh-trae-connect（#105 #41 #11 #113）
+diff    147 files changed, 5419 insertions(+), 3007 deletions(-)
+tag     v4.20.0（annotated，tag 对象 8a3d0fb → commit edeba4ee），已推送
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非 draft、非 prerelease、0 附件）
 ```
 
 仓库级 git 身份已改成 `abner` / `abner@users.noreply.github.com`（原为上游作者的本机身份）——发版提交要归属 fork 属主。
@@ -107,6 +110,10 @@ diff    146 files changed, 5321 insertions(+), 3000 deletions(-)
 发版走的是《RELEASING.md》的九步：版本号 + CHANGELOG + README 合并进**同一个提交**，tag `v4.20.0` 指向该提交，tag 推送后不得移动，Release 在 tag 之后创建。
 
 **`npm publish` 交回维护者本人**：`npm whoami` 在本机是 E401（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者跑（2FA 授权窗口很短，转述链路赶不上）。AI 负责跑检查、改版本号、写 CHANGELOG、commit、打 tag、push、建 Release。
+
+发版前 `npm publish --dry-run` 已跑通（exit 0）：包名 `dsh-trae-connect`、版本 `4.20.0`、**18 个文件**、`dsh-trae-connect-4.20.0.tgz`、1.1 MB / 解包 2.7 MB、shasum `88f0eb0de0fb263df33ed6b4ece041b8ab10477a`。清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**包名 `dsh-trae-connect` 在 npm 上尚不存在（E404），发布后用 `npm view dsh-trae-connect versions` 确认，不要拿 tarball 能否下载当判据。**
+
+发布后核验：`node scripts/verify-release.mjs`（不带 `--skip-npm`）会下载线上包与 tag 逐文件比对。当前 `node scripts/verify-release.mjs --skip-npm` 已通过：「tag 的 package.json 是 4.20.0：v4.20.0 -> edeba4ee」「工作树干净」。
 
 同步 A → B 时搬过去的 CN-only 改造（2026-12-18）：
 
@@ -134,6 +141,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 ## 6. 下一步（待用户确认，涉及重启 DSH 与消耗 Trae 额度）
 
+- ① **维护者跑 `npm publish`**（本机未登录 npm，AI 不代跑）：`npm publish` → 然后 `npm view dsh-trae-connect versions` 确认 4.20.0 出现 → `node scripts/verify-release.mjs` 做线上包与 tag 的逐文件比对。
 - ② 重启 DSH Desktop（会中断当前运行中的应用）。
 - ③ 确认模型选择器出现 Trae 模型。
 - ④ 用 `trae / DeepSeek-V4-Flash` 完成一次短对话（消耗 Trae 额度）。
