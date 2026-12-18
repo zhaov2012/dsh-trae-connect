@@ -27,7 +27,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TraeUsageCard } from '../src/client/TraeUsageCard.tsx'
 import type { TraeSettingsKey } from '../src/client/locales.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 const t = ((key: TraeSettingsKey, params?: Record<string, unknown>) =>
   params === undefined ? key : `${key}:${JSON.stringify(params)}`) as never
@@ -78,24 +81,47 @@ function expand(): void {
 }
 
 /**
- * The panel switch.
+ * The provider switch.
  *
- * Selected by the region the box belongs to, NOT by position: the card also
- * carries the "show credits in the main UI" switch (issue #26), and a
- * positional pick would silently start asserting about the wrong control the
- * next time a checkbox is added above it.
+ * Selected by its ACCESSIBLE NAME, not by position: the capabilities section
+ * carries several switches, and a positional pick would silently start
+ * asserting about the wrong control the next time a checkbox is added above
+ * it.
+ *
+ * CN-ONLY: the box no longer sits beside a region tab (that row is gone); it
+ * is the first line of the capabilities section, and its label IS its
+ * <label>, so the accessible name carries the text and needs no ARIA.
  */
 function panelSwitch(): HTMLInputElement {
-  const boxes = screen.getAllByRole('checkbox', { name: /row\.tabSwitchAria/ }) as HTMLInputElement[]
-  const box = boxes.find(candidate => (candidate.getAttribute('aria-label') ?? '').includes('row.tabCn'))
-  if (box === undefined) throw new Error(`no switch for row.tabCn (saw ${boxes.length})`)
-  return box
+  return screen.getByRole('checkbox', { name: /row\.regionEnableLabel/ }) as HTMLInputElement
 }
 
 /** Render the card already expanded — the state most assertions need. */
 function renderOpen(scope: unknown): void {
   render(<TraeUsageCard t={t} settingsScope={scope as never} />)
   expand()
+}
+
+/**
+ * A signed-in usage document.
+ *
+ * The section strip is drawn only while signed in (a signed-out card is one
+ * screen of instructions), so a test that wants to assert about the SECTIONS
+ * needs a signed-in card — the region row used to provide a tablist even when
+ * signed out, and CN-ONLY removed it, so that shortcut is gone.
+ */
+function signedInUsage(): Record<string, unknown> {
+  return {
+    status: 'signed-in',
+    accountId: 'account-1',
+    accountName: 'demo-user',
+    tokenExpiresAtMs: Date.now() + 3_600_000,
+    region: 'cn',
+    enabled: true,
+    accounts: [],
+    models: [],
+    enabledModelIds: [],
+  }
 }
 
 /** The single committed write, asserted so strict indexing stays happy. */
@@ -157,18 +183,22 @@ describe('TraeUsageCard provider on/off switch', () => {
     })
   })
 
-  it('does not switch tabs when the box is clicked', async () => {
-    // The switch lives BESIDE the tab button for exactly this reason: nested in
-    // the button, the tab handler would steal the click and flip the tab.
+  it('does not switch sections when the box is clicked', async () => {
+    // The switch is a SWITCH, not a tab: clicking it must leave the section
+    // strip alone. (It used to sit BESIDE a region tab button, where nesting
+    // it inside the button would have let the tab handler steal the click.)
     const state = makeScope({})
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify(signedInUsage()), { status: 200 }))
     renderOpen(state.scope)
-    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('row.tabCn')
+    // The switch lives in the capabilities section, so open it first.
+    fireEvent.click(await screen.findByRole('tab', { name: 'row.panelCapabilities' }))
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('row.panelCapabilities')
 
     fireEvent.click(panelSwitch())
 
     await vi.waitFor(() => { expect(state.writes.length).toBe(1) })
-    // Still the CN tab.
-    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('row.tabCn')
+    // Still the capabilities section — the click did not travel to a tab.
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('row.panelCapabilities')
   })
 
   it('explains itself in the panel of a switched-off region', () => {
@@ -176,7 +206,7 @@ describe('TraeUsageCard provider on/off switch', () => {
     renderOpen(scope)
     // The user must be told the models are gone but the settings survived —
     // silence here is what made the original bug so confusing.
-    expect(screen.getByText('row.tabOffNotice')).toBeTruthy()
+    expect(screen.getByText('row.regionOffNotice')).toBeTruthy()
   })
 
   it('disables the boxes when settings are not writable', () => {
@@ -271,7 +301,11 @@ describe('TraeUsageCard over 0.1.7 live references', () => {
     // collapsed there would show the user a one-line row instead of the form.
     const { scope } = makeScope({})
     render(<TraeUsageCard t={t} settingsScope={scope as never} view="page" />)
-    expect(screen.getByRole('tablist')).toBeTruthy()
+    // The body is the card's own, drawn without a click. (The section strip
+    // is NOT the marker here: it appears only while signed in, and CN-ONLY
+    // took away the region row that used to be a tablist in every state.)
+    expect(document.querySelector('.dsm-plugin-card-body')?.hasAttribute('hidden')).toBe(false)
+    expect(screen.getByRole('checkbox', { name: /row\.regionEnableLabel/ })).toBeTruthy()
   })
 
   it('starts collapsed when the host passes no view', () => {

@@ -1,7 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 上一版停留在"18 个测试文件 / 54 个测试"的远古状态，与仓库现状完全脱节，已按实测重写。
+> 当前版本 **4.20.1**：**开发与验证已完成，待发布**——发布清单在 §7。
+> 上一版 4.20.0 的 tag 与 GitHub Release 已落地，但新包名 `dsh-trae-connect` 在 npm 上还不存在（`npm view dsh-trae-connect versions` 返回 404），所以 4.20.0 与 4.20.1 都还没真正发出去。
 
 ## 0. 仓库在哪（先看这条）
 
@@ -9,20 +10,28 @@
 
 | | 路径 | 角色 |
 | --- | --- | --- |
-| **B（唯一交付源）** | `C:\Users\<user>\OneDrive - <onedrive>\文档\deepseek-harness\default-workspace\trae-web-login-probe\dsh-connect-trae` | 上游 clone：branch `main`，458 个 commit。发布时 remote 调整为两条：`origin = https://github.com/zhaov2012/dsh-trae-connect.git`（本 fork 的发布仓库，日常提交推这里）、`upstream = https://github.com/dingminhua/dsh-connect-trae.git`（上游对照，只用来查上游提交，不在上面推送）。**桌面 profile 的 `link:` 指向这里**（`~/.dsh/profiles/desktop/package.json` → `dependencies["dsh-trae-connect"]`）。 |
-| A（旧工作副本） | `C:\Users\<user>\dsh-trae-connect` | 个人 fork 快照：branch `master`，**只有 1 个 commit** `d744723`，**无 remote**。 |
+| **B（唯一交付源）** | `C:\Users\<user>\OneDrive - <onedrive>\文档\deepseek-harness\default-workspace\trae-web-login-probe\dsh-connect-trae` | 上游 clone：branch `main`，460 个 commit。发布时 remote 调整为两条：`origin = https://github.com/zhaov2012/dsh-trae-connect.git`（本 fork 的发布仓库，日常提交推这里）、`upstream = https://github.com/dingminhua/dsh-connect-trae.git`（上游对照，只用来查上游提交，不在上面推送）。**桌面 profile 的 `link:` 指向这里**（`~/.dsh/profiles/desktop/package.json` → `dependencies["dsh-trae-connect"]`）。**本文件描述的就是这一份，改动只在这里做。** |
+| A（旧工作副本，已废弃） | `C:\Users\<user>\dsh-trae-connect` | 个人 fork 快照：branch `master`，**只有 1 个 commit** `d744723`，**无 remote**，工作区里还留着一批没提交的改动。**已不再推进**，可视为待清理的历史副本（是否删除由维护者决定，不要擅自删）。 |
 
-2026-12-18 已把 A 工作区的 CN-only 改造同步进 B（见 §4）。**今后所有改动只在 B 上做**；A 已不再推进，可视为待清理的历史副本（是否删除由维护者决定，不要擅自删）。
+2026-12-18 已把 A 工作区的 CN-only 改造同步进 B（见 §5.2）。**今后所有改动只在 B 上做**。
 
 同步时的例外（有意为之，别"顺手改回去"）：
 
 - `package.json` / `LICENSE` 先整体排除，随后只把 **fork 身份字段**搬过去：`description`、`author`（fork 作者）、`contributors`（fork 作者 + 上游作者）、`copyright`（fork 署名 + 上游原始署名）、`repository` / `homepage` / `bugs`（指向本 fork 的仓库）。
-- **上游署名必须保留**：`LICENSE` 与 `package.json` 里的上游作者署名是 AGENTS.md 点名要留的东西，隐私门禁 `LICENSE keeps the required attribution` / `package.json keeps the required attribution` 会验它。
-- ⚠️ 上游作者的**大写真名在哈希黑名单里**（它就是当初泄露过的那个 Trae 账号名）。它只允许出现在 `LICENSE` / `package.json` / `README.md` / `README.en.md` 四个豁免文件里，**本文件不能复述**——`tests/privacy.spec.ts` 会在扫描 `docs/` 时当场拦下。所以这里一律写"上游作者"，不写名字。
+- **上游署名必须保留**：`LICENSE` 与 `package.json` 里的上游作者署名是 AGENTS.md 点名要留的东西，隐私门禁 `LICENSE keeps the required attribution` / `package.json keeps the required attribution` 会验它。两条版权归属**逐字照抄 `LICENSE`**（第 3 行是本 fork，第 4 行是上游作者），不改写、不意译：
+
+  ```text
+  Copyright (c) 2026 abner (dsh-trae-connect fork)
+  Copyright (c) 2026 LaoDing (original dsh-connect-trae)
+  ```
+
+- ⚠️ 上游作者的**大写真名在哈希黑名单里**（它就是当初泄露过的那个 Trae 账号名）。所以它**只能以整句版权短语的形式出现**：隐私门禁扫描前会先剥掉 `Copyright (c) <年> <名字>` 这类短语（`tests/privacy.spec.ts` 的 `withoutCopyrightPhrases`），因此上面那两行、以及 `docs/RELEASE_NOTES_v4.20.1.md` 里的同样两行都不构成泄露；但**短语之外散落的姓名会被当场拦下**。写别处时一律写"上游作者"，不写名字。
 
 ## 1. 当前状态
 
-版本 `4.20.0`，只服务**国内版（CN）**。
+版本 `4.20.1`（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 都是 4.20.1，`tests/version.spec.ts` 把两者钉在一起），只服务**国内版（CN）**。
+
+发布状态一句话：**4.20.0 已 tag、已推 origin、GitHub Release 已建；npm 上还没有这个包（404）；4.20.1 的代码与验证已完成，尚未提交、尚未打 tag。**
 
 ```text
 DSH PiAiAdapter
@@ -42,9 +51,52 @@ DSH PiAiAdapter
 
 模型目录只读 `solo.trae.cn/api/remote/v1/models`；`solo.trae.cn/api/remote/v1/chat_sessions` 轮询路线已删除（拿不回结构化 `tool_calls`）。
 
-## 2. 4.20.0 做了三件事
+## 2. 4.20.1 做了三件事（本版）
 
-### 2.1 网页登录（Features）
+### 2.1 卡片顶部的供应商页签行整行撤掉，供应商开关搬进「能力」栏
+
+**为什么撤。** 只留国内版之后，卡片顶上那排页签就只剩一个「国内版」方块——一个可选项的选择器不是选择器，它只是把"本插件只对接国内版"这句话用一排盒子又说了一遍。更麻烦的是它点了会**换卡片下方的内容区**（页签 = 分栏），而它真正的职责是**选供应商**：两件事混在同一个手势上，用户点它的时候期待的和它做的不是一回事。页签行下面那几行灰字则是靠"视觉隐藏"省下的 36px，省下的每一像素都以读屏软件仍会念出整句话为代价。
+
+**撤掉的是一整行**：区域页签行（`.dsm-trae-tabs`）、页签方块与状态圆点、页签旁边那个供应商开关，以及下面三行说明文字。
+
+**供应商开关没有消失，只是搬了家**：它现在在**「能力」栏的第一行**（文案键 `row.regionCn` / `row.regionEnableLabel`），和下面"这个供应商允许做什么"的那组开关排在一起。**开与关的行为一个字没变**：仍然写回 `regions.cn` 槽位，模型照样进出 DSH 的模型列表。
+
+**跟着模型列表走的一行。** 「免费模型也可能遇到上游请求限制或服务繁忙」原来挂在页签行下面，读起来像是对整个供应商的一句备注；它其实讲的是**下面那份模型列表里的免费模型**，所以它跟着模型列表走（替代者 `row.freeQuotaWarn`）。
+
+**连带改名（维护者向）**：旧键 `row.tabCn` / `row.tabSwitchHint` / `row.tabSwitchAria` / `row.tabOffNotice` 改成 `row.regionCn` / `row.regionSwitchHint` / `row.regionEnableLabel` / `row.regionOffNotice`；`row.tabHint` / `row.tabCredentialHint` / `row.tabFreeQuotaWarn` 三条说明随说明块一起删掉。
+
+**死规则要删干净**：样式表里 `.dsm-trae-tabs` / `.dsm-trae-tab-hint` / `.dsm-trae-tab-cell` / `.dsm-trae-tab-dot` 四组规则一并删掉——否则下一个人按名字找回来就等于把它复活了。共享布局文件 `src/client/series-layout.ts` **一个字没动**：它和兄弟插件 dsh-connect-workbuddy 同步维护，那边还在用同名规则，删了会打断别人。
+
+**验证。** `tests/card-panels.spec.tsx` 断言 `.dsm-trae-tabs` 为 null、`[role="tablist"]` 只剩分栏条那一个、供应商开关在「能力」栏而不在「账号」栏；`tests/settings-section.spec.tsx` 直接读**磁盘上的** `src/client/styles.ts` 源文件断言四条死规则不在里面（不读拼装后的 `TRAE_CARD_CSS`——那份里还带着共享布局文件的同名规则，那不是本插件的死重量）。
+
+### 2.2 三张产品图重出（文件名一个字没改）
+
+卡片顶部少了一排页签，图就得跟着重出，否则 README 里摆的还是旧版界面。
+
+- 三张图：`docs/assets/dsh-connect-trae-usage-card.png`、`docs/assets/dsh-connect-trae-sidebar-page.png`、`docs/assets/dsh-connect-trae-composer-credits.png`。
+- 用**演示数据**重出（`tools/demo-accounts.ts` 的 `DEMO_NICKNAME` / `DEMO_NUMERIC_ID` / `DEMO_CREDITS`）：昵称是 `demo-usr` 这类演示值，用户 id 用的是生成的数字形状值，余额一律取脚本里编造的值，图里没有任何真实账号信息；并逐张看过实际像素——区域页签行没了、账号行的来源标签正常（见 2.3）、「签到 +150」与网页登录两个按钮都在。
+- **文件名一个字没改**：第三方市场（dshfind 等）直接引用 GitHub 上的图片 URL，改名会打断外链。
+- 出图脚本：`tools/page-shot.tsx`、`tools/card-shot.tsx`、`tools/section-shot.tsx`、`tools/panels-shot.tsx`、`tools/composer-shot.tsx`、`tools/promo-shot.tsx`。
+
+### 2.3 GBK 乱码修复（连 4.20.0 那份一起）
+
+**症状。** 卡片账号行里的来源标签显示成 `Trae 路 桌面端`、`TRAE SOLO 路 Trae CLI`；优惠徽标与说明文字里夹着 `搂3`、`闄愭椂`、`鈮?0 rows` 这类读不出意义的字。
+
+**原因。** 一次 GBK 往返：文件被按 GBK 解码后又按 UTF-8 写回，GBK 里没有的字节变成 `?`，于是 `·`（U+00B7）被换成 `路`，并且紧随其后的空格被一并吞掉。
+
+**为什么不能只修看得见的那几行。** 同一批损坏还落在**注释**里——注释是给下一个读代码的人看的，`搂3` 是 `§3`、`闄愭椂` 是「限时」。只修界面上的字、留下注释里的乱码，等于把同一个错误留在两个地方各修一次。
+
+**怎么修的。** 以**上游基线**为尺子逐行比：命中基线的行直接取基线原文（基线里的字符必然是对的），只有本 fork 真正改过的行才手工过一遍。按这把尺子量，**v4.20.0 的 `src/client/TraeUsageCard.tsx` 有 16 行是坏的**，全部恢复；`tests/sidebar-panel-optin.spec.tsx` 那 10 行是 4.20.1 改动期间在工作区里被写坏的，提交前已按同一把尺子复原——那个文件的已提交版本与基线逐行一致（只差改名那几行），所以它从未进过任何发布包。
+
+**故意留下的（上游基线自带、非本 fork 引入，本版不动）**：`src/client/styles.ts` 里的 20 处乱码（17 处破折号 `鈥?` + 3 处中文注释）、`src/image-gen-trae.ts:18` 的 `GET（?prompt=…`、`src/reset-time.ts:45` 的 `将在?\s*`。来源可查：它们在 2026-10-12 的上游提交 `58e84ad` 就进了仓库，本 fork 的基线 `be34d37` 原样带着。改动上游的既有内容会让下一个合并更难分清是谁写的。
+
+**范围。** 4.20.0 的 tag 里就带着这些坏字（`git show v4.20.0:src/client/TraeUsageCard.tsx` 里数得出 16 行与基线骨架不一致），所以它不是一个"只有新装的人看得见"的问题。
+
+**为什么本版必须发 4.20.1 而不是改 4.20.0 的标签。** 按 `RELEASING.md`，**已推送的 tag 不得移动**（已发布版本对应的 tag 是不可变的历史锚点），所以只能往前发一个新版本把坏字带走。
+
+## 3. 4.20.0 做了三件事（上一版，实现仍在树里）
+
+### 3.1 网页登录（Features）
 
 此前插件**只能读**桌面端写好的凭据，没装桌面端的机器没有任何入口。桌面端只是 Electron 外壳，底下就是标准浏览器 OAuth（PKCE），所以这条链路可以在插件内自己跑完。
 
@@ -61,39 +113,38 @@ DSH PiAiAdapter
 - 文案中英各 17 个键（`src/client/locales.ts`），样式 14 条规则、12 个类（`src/client/styles.ts`，其中 2 条是 `focus-visible` 变体）。
 - `TraeWebLoginManagerOptions.listen` 是可注入点，专门用来覆盖"没有可用端口"这条平时几乎触发不到的分支：用一个总是拒绝的桩就能走到锁定机器的路径，不必和 OS 抢端口。
 
-### 2.2 命令行登录（Features）
+### 3.2 命令行登录（Features）
 
 `dsh-trae-connect login | status | doctor | logout`，与卡片共用同一个 manager（卡片与 CLI 不各写一套回调服务器）。退出码 0/1/2。**CLI 不做刷新**。
 
-### 2.3 只留国内版 + 改名（Breaking Changes）
+### 3.3 只留国内版 + 改名（Breaking Changes）
 
 - `trae-enterprise` 与 `trae-global` 两条整条移除：`TRAE_PANELS` 现在是 `['cn']`（`src/region.ts:105-108`），`src/client/TraeAccountPanel.tsx` 里 `credentialRegionIsAi` 分支已全部删净（`git grep credentialRegionIsAi` 现在**零命中**）。
 - 插件改名：`dsh-connect-trae` → `dsh-trae-connect`（`package.json` 的 `name`/`bin`/`icon`、`icons/dsh-trae-connect-{64,128}.png`）。
 - 企业提示块随之移除：租户余额本就设计上不可读，而本版本没有面板服务租户，`creditsUnavailable` 不再可能被设置。
 
-## 3. 验证状态（本文件更新时的实测）
+## 4. 验证状态（本文件更新时的实测）
 
 在 B 副本上实际跑过：
 
 ```text
-pnpm run typecheck          → exit 0（tsc -p tsconfig.json && tsc -p tsconfig.client.json）
-pnpm test                   → exit 0，Test Files 132 passed (132)，Tests 1690 passed (1690)，50.82s
-pnpm run build              → exit 0，Build complete ~9.3s
-                              lib/client.js    598.96 kB │ gzip 169.23 kB
-                              lib/index.js     621.46 kB │ gzip 200.69 kB
-                              lib/index.d.ts   248.48 kB │ gzip  81.41 kB
-                              lib/cli.js       121.56 kB │ gzip  38.12 kB
-pnpm run verify:privacy     → exit 0，privacy verification passed (17 checks, no skips)
+pnpm run check          → exit 0（typecheck + test + build 三步串起来跑）
+pnpm test               → exit 0，Test Files 132 passed (132)，Tests 1690 passed (1690)
+pnpm run build          → exit 0
+pnpm run verify:privacy → exit 0，privacy verification passed (17 checks, no skips)，OCR 行 OK
+npm pack --dry-run      → exit 0，dsh-trae-connect@4.20.1，18 个文件
 ```
 
-- 网页登录专项：`pnpm vitest run tests/web-login.spec.ts tests/web-login-route.spec.ts tests/web-status.spec.ts` → 3 files / 87 tests passed。
 - `verify:privacy` 的 **OCR 那一行必须是 OK**，出现 SKIP 说明后端没起来，在 `DSH_STRICT_PRIVACY=1` 或 `npm publish` 流程里会被判失败。
 - **CI 不能替代本地门禁**：CI 跑 ubuntu 与 windows 两条线，Windows 的路径分隔符与文件系统行为都栽过；而图片只能靠 OCR 校验（会漏全角、插空格、低对比度），**新增或替换 `docs/assets/` 下的图必须自己打开看一眼实际像素**。
 - 本机**没有 playwright**，做不了真实浏览器 E2E。
+- 网页登录专项（4.20.0 那一轮跑的）：`pnpm vitest run tests/web-login.spec.ts tests/web-login-route.spec.ts tests/web-status.spec.ts` → 3 files / 87 tests passed。
 
-## 4. Git 状态
+## 5. Git 状态
 
-4.20.0 的发版提交是在 §3 的数字全部实测通过之后才落地的（提交前工作区已 `git add -A`）：
+### 5.1 4.20.0：已 tag、已推 origin、Release 已建（npm 未发）
+
+4.20.0 的发版提交是在 §4 的数字全部实测通过之后才落地的（提交前工作区已 `git add -A`）：
 
 ```text
 branch  main
@@ -105,15 +156,42 @@ tag     v4.20.0（annotated，tag 对象 8a3d0fb → commit edeba4ee），已推
 release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非 draft、非 prerelease、0 附件）
 ```
 
-仓库级 git 身份已改成 `abner` / `abner@users.noreply.github.com`（原为上游作者的本机身份）——发版提交要归属 fork 属主。
+- **`upstream` 是只读的**：在它上面 push 会被拒（`Permission to dingminhua/dsh-connect-trae.git denied to zhaov2012`）。所有提交只推 `origin`。
+- **npm 上还没有这个包**：`npm view dsh-trae-connect versions` 返回 404——新包名一次都没发过。（npm 上**旧包名** `dsh-connect-trae` 的 latest 是 4.19.23，那条线到此为止；本 fork 从 4.20.0 起换名，4.20.0 与 4.20.1 都要以 `dsh-trae-connect` 这个名字发出去。）
+- **与上游的版本线**：本 fork 的基线是上游 **4.19.21**；上游 **4.19.22 / 4.19.23 有意不合入**（上游同期改的是同一片区域/用量代码，合并会大面积冲突，宁可整片重来也不发半合状态）。这段关系写在 `CHANGELOG.md` 的 **4.20.0 段**（`### 与上游的版本关系：基线是 4.19.21，上游 4.19.22 / 4.19.23 未并入`）。4.20.1 没有并入任何新的上游版本。
 
-发版走的是《RELEASING.md》的九步：版本号 + CHANGELOG + README 合并进**同一个提交**，tag `v4.20.0` 指向该提交，tag 推送后不得移动，Release 在 tag 之后创建。
+### 5.2 4.20.1：代码与验证完成，**尚未提交**
 
-**`npm publish` 交回维护者本人**：`npm whoami` 在本机是 E401（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者跑（2FA 授权窗口很短，转述链路赶不上）。AI 负责跑检查、改版本号、写 CHANGELOG、commit、打 tag、push、建 Release。
+`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 已改成 4.20.1，`CHANGELOG.md` 已有 `## 4.20.1 (2026-12-18)` 一节，对外发布说明是新加的 `docs/RELEASE_NOTES_v4.20.1.md`；**其余改动还全在工作区**，HEAD 仍停在 `ec582f1`（`docs: HANDOFF 补记 4.20.0 发版落地状态`），提交之后这条提交就是第 461 个。工作区改动清单（`git status --short` 口径）：
 
-发版前 `npm publish --dry-run` 已跑通（exit 0）：包名 `dsh-trae-connect`、版本 `4.20.0`、**18 个文件**、`dsh-trae-connect-4.20.0.tgz`、1.1 MB / 解包 2.7 MB、shasum `88f0eb0de0fb263df33ed6b4ece041b8ab10477a`。清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**包名 `dsh-trae-connect` 在 npm 上尚不存在（E404），发布后用 `npm view dsh-trae-connect versions` 确认，不要拿 tarball 能否下载当判据。**
+```text
+CHANGELOG.md
+README.md
+README.en.md
+docs/HANDOFF.md（本文件）
+docs/ISSUE11_DIAGNOSIS.md
+docs/RELEASE_NOTES_v4.20.1.md（新增）
+docs/assets/dsh-connect-trae-composer-credits.png
+docs/assets/dsh-connect-trae-sidebar-page.png
+docs/assets/dsh-connect-trae-usage-card.png
+package.json
+src/client/TraeAccountPanel.tsx
+src/client/TraeUsageCard.tsx
+src/client/locales.ts
+src/client/styles.ts
+src/version.ts
+tests/card-panels.spec.tsx
+tests/card-region-switch.spec.tsx
+tests/card-styles.spec.tsx
+tests/settings-section.spec.tsx
+tests/sidebar-panel-optin.spec.tsx
+tools/panels-shot.tsx
+tools/section-shot.tsx
+```
 
-发布后核验：`node scripts/verify-release.mjs`（不带 `--skip-npm`）会下载线上包与 tag 逐文件比对。当前 `node scripts/verify-release.mjs --skip-npm` 已通过：「tag 的 package.json 是 4.20.0：v4.20.0 -> edeba4ee」「工作树干净」。
+- `src/version.ts` 是版本常量（`PLUGIN_VERSION`），`tests/version.spec.ts` 把它钉在 `package.json` 上——版本号只改 `package.json` 会让这条测试红。
+- 仓库级 git 身份已改成 fork 属主的 GitHub 身份（用户名 `abner`，邮箱用 GitHub 的 noreply 形式；原为上游作者的本机身份）——发版提交要归属 fork 属主。
+- 发版走的是《RELEASING.md》的九步：版本号 + CHANGELOG + README 合并进**同一个提交**，tag 指向该提交，tag 推送后不得移动，Release 在 tag 之后创建。
 
 同步 A → B 时搬过去的 CN-only 改造（2026-12-18）：
 
@@ -121,7 +199,7 @@ release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非
 - 新增 `tests/cn-only.spec.ts`（15 例）、`tests/cn-provider.spec.ts`。
 - 删除 `tests/card-enterprise-panel.spec.tsx`、`tests/enterprise-provider.spec.ts`。
 
-## 5. DSH Desktop 接入状态
+## 6. DSH Desktop 接入状态
 
 **尚未完成真实 DSH Desktop 端到端安装验证**（这是当前最大的未验证项）。
 
@@ -136,19 +214,30 @@ release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非
 dsh plugin --profile desktop add <仓库绝对路径>
 ```
 
-- 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。
+- 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。4.20.1 改了卡片 UI（撤掉页签行、开关搬进「能力」栏），不重新 build + 重启就看不到新界面。
 - 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
 
-## 6. 下一步（待用户确认，涉及重启 DSH 与消耗 Trae 额度）
+## 7. 下一步
 
-- ① **维护者跑 `npm publish`**（本机未登录 npm，AI 不代跑）：`npm publish` → 然后 `npm view dsh-trae-connect versions` 确认 4.20.0 出现 → `node scripts/verify-release.mjs` 做线上包与 tag 的逐文件比对。
-- ② 重启 DSH Desktop（会中断当前运行中的应用）。
-- ③ 确认模型选择器出现 Trae 模型。
-- ④ 用 `trae / DeepSeek-V4-Flash` 完成一次短对话（消耗 Trae 额度）。
-- ⑤ 验证请求取消、认证过期与错误显示。
-- ⑥ 网页登录在真实浏览器里跑通一次（授权 → 回调 → 写凭据 → 模型可对话），并单独验一次"所有回调端口被拒 → MANUAL 粘贴"分支。
+### 7.1 4.20.1 的发布清单（还没做，按顺序）
 
-## 7. 已知限制
+- ① **一次提交**：版本号（4.20.1）+ CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交。
+- ② **打 tag** `v4.20.1`（annotated，指向 ① 那个提交）。
+- ③ **push**：`git push origin main` 与 `git push origin v4.20.1`——只推 `origin`（`upstream` 是只读的，push 会被拒）。
+- ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾，附件不加（历史 Release 均为 0 附件，包在 npm 上）。
+- ⑤ **`npm publish` —— 必须交回维护者本人跑**：本机 `npm whoami` 是 **E401**（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者执行（2FA 授权窗口很短，转述链路赶不上）。发布后用 `npm view dsh-trae-connect versions` 确认 4.20.1 出现，再跑 `node scripts/verify-release.mjs`（不带 `--skip-npm`）做线上包与 tag 的逐文件比对。
+
+发包前的清单已跑通（exit 0）：包名 `dsh-trae-connect@4.20.1`、**18 个文件**，清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**包名 `dsh-trae-connect` 在 npm 上尚不存在（E404），发布后用 `npm view dsh-trae-connect versions` 确认，不要拿 tarball 能否下载当判据。**
+
+### 7.2 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
+
+- ① 重启 DSH Desktop（会中断当前运行中的应用）。
+- ② 确认模型选择器出现 Trae 模型。
+- ③ 用 `trae / DeepSeek-V4-Flash` 完成一次短对话（消耗 Trae 额度）。
+- ④ 验证请求取消、认证过期与错误显示。
+- ⑤ 网页登录在真实浏览器里跑通一次（授权 → 回调 → 写凭据 → 模型可对话），并单独验一次"所有回调端口被拒 → MANUAL 粘贴"分支。
+
+## 8. 已知限制
 
 - 网页登录只签**个人 Trae CN 账号**。本版本已移除企业面板（`trae-enterprise`），原先「企业面板不挂网页登录入口」这一条不再是需要维护的分支；跨区凭据在本地被拒绝、不向境外网关发请求的规则见 README 的区域自动识别一节。
 - Raw Chat v2（`/api/ide/v2/llm_raw_chat`）仍为默认关闭的研究路径。
@@ -156,13 +245,17 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - 思考强度的实际档位列表尚未从新版远程模型元数据中恢复。
 - 新版 SOLO 是云端 Agent 会话，远程部分跑在字节云端沙箱里，不能直接访问用户本地文件系统；DSH 本地工具仍由 DSH 执行。
 - 不得宣传完整工具调用或完整流式能力，直到真实 DSH E2E 验证完成。
+- `src/client/styles.ts` 里的 20 处乱码（17 处破折号 `鈥?` + 3 处中文注释）、`src/image-gen-trae.ts:18` 的 `GET（?prompt=…`、`src/reset-time.ts:45` 的 `将在?\s*` **故意留着**：上游基线自带、非本 fork 引入（见 §2.3）。
+- **GBK 乱码没有常设门禁**。4.20.1 的乱码是发布前一次性扫出来的（扫法见 §2.3 的「以基线逐行比对」），不是一条会自己红的测试——按字符身份自动识别在中文仓库里不可靠（`·` 的损坏像 `路`，而「路」在正常中文里遍地都是，全仓 863 处命中）。下次再做 GBK 往返，**仍然要重跑那把尺子**（`git show be34d37:<file>` 逐行比基线），不要指望测试会拦住。
 
-## 8. 文档索引
+## 9. 文档索引
 
 - `DEVELOPMENT.md`
+- `RELEASING.md`（发布流程，九步）、`AGENTS.md` / `SECURITY.md`（隐私与验证守则）
 - `docs/ANALYSIS.md`、`docs/ANALYSIS_CONCLUSION.md`
 - `docs/PROTOCOL_EVIDENCE.md`、`docs/ARCHITECTURE_DECISION.md`、`docs/SOLO_ROUTE_DECISION.md`
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
+- `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`

@@ -26,7 +26,6 @@ import {
   TRAE_CHECKIN_PATH,
   TRAE_MODELS_REFRESH_PATH,
   TRAE_MODELS_TEST_PATH,
-  TRAE_PANELS,
   TRAE_USAGE_PATH,
   unwrapVolatileDeep,
   withTraeRegion,
@@ -270,12 +269,12 @@ function probeBadge(
  *
  * The wording is PLUGIN copy, not upstream's: Trae publishes a rule — a pay
  * ratio plus optional cheap-hours windows — and never a label (contrast
- * WorkBuddy's `badge.label`, see docs/PROMO_BADGE.md 搂3). Two things
+ * WorkBuddy's `badge.label`, see docs/PROMO_BADGE.md §3). Two things
  * follow, and both are deliberate:
  *
- *  - only `limited_discount` says 闄愭椂 / "limited"; upstream gives no end time
+ *  - only `limited_discount` says 限时 / "limited"; upstream gives no end time
  *    for the other kinds, so claiming one would be inventing urgency;
- *  - the number shown is upstream's own pay ratio (`discount: 50` 鈬?浜旀姌 /
+ *  - the number shown is upstream's own pay ratio (`discount: 50` ⇒ 五折 /
  *    "50% off"), never a re-derived price.
  */
 const PROMO_LABELS: Record<TraePromoKind, TraeSettingsKey> = {
@@ -284,7 +283,7 @@ const PROMO_LABELS: Record<TraePromoKind, TraeSettingsKey> = {
   offPeak: 'row.promoOffPeak',
 }
 
-/** Pay ratio as the "鎶? figure a Chinese price tag uses: 50 鈫?"5", 25 鈫?"2.5". */
+/** Pay ratio as the "折" figure a Chinese price tag uses: 50 → "5", 25 → "2.5". */
 function promoZhe(discountPercent: number): string {
   const zhe = Math.round(discountPercent * 10) / 100
   return Number.isInteger(zhe) ? String(zhe) : zhe.toFixed(1)
@@ -323,7 +322,7 @@ function promoBadge(
   if (badge.memberDiscountPercent !== undefined && badge.memberRate !== undefined) {
     // Only reached when the member price is actually LOWER than the one above
     // (`src/promo.ts` compares the two post-discount rates). Both phrasings are
-    // passed: zh spells "浼氬憳浠?{rate} 绉垎/鐧句竾 token锛坽zhe} 鎶橈級", en says
+    // passed: zh spells "会员价 {rate} 积分/百万 token（{zhe} 折）", en says
     // "({percent}% off)", and each uses the placeholders it names.
     hints.push(t('row.promoHintMember', {
       rate: String(badge.memberRate),
@@ -334,7 +333,7 @@ function promoBadge(
   return (
     <span
       className={`dsm-trae-model-promo dsm-trae-model-promo-${badge.kind}`}
-      title={hints.length === 0 ? t(PROMO_LABELS[badge.kind], { zhe, percent: String(badge.percentOff) }) : hints.join(' 路 ')}
+      title={hints.length === 0 ? t(PROMO_LABELS[badge.kind], { zhe, percent: String(badge.percentOff) }) : hints.join(' · ')}
     >
       {t(PROMO_LABELS[badge.kind], { zhe, percent: String(badge.percentOff) })}
     </span>
@@ -360,8 +359,18 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   // summary row stays a one-liner.
   const [cardOpen, setCardOpen] = useState(view === 'page')
   const open = fullSurface || cardOpen
-  /** The region whose tab is on screen; each tab is its own provider stack. */
-  const [activeRegion, setActiveRegion] = useState<TraePanel>('cn')
+  /**
+   * The region this card is about.
+   *
+   * CN-ONLY BUILD: the card used to carry a row of region chips and let the
+   * reader pick one. Exactly one region is left, and a row of one is not a
+   * choice, so the row is gone and the scope is fixed — but it stays ONE value
+   * instead of a literal sprinkled over the file, because every lookup below
+   * is region-shaped (`statusByRegion[activeRegion]`, `drafts[activeRegion]`,
+   * `regionSlotsOf`) and the settings document still keeps one slot per
+   * region.
+   */
+  const [activeRegion] = useState<TraePanel>('cn')
   /**
    * Which of the card's three sections is on screen (learned from the sibling
    * `dsh-connect-workbuddy` card, whose settings page split for the same
@@ -499,7 +508,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * "device is spent but this account was never rewarded" state, per account so
    * it appears next to the row that owns it. Kept separate from the claim error
    * because it is not a failure: it is the upstream's one-per-device-per-day
-   * rule, and rendering it through the "绛惧埌澶辫触锛氣€? line would present a normal
+   * rule, and rendering it through the "签到失败：…" line would present a normal
    * rule as a plugin fault.
    */
   const [deviceSpentByRegion, setDeviceSpentByRegion] = useState<Record<TraePanel, Record<string, boolean>>>({ cn: {} })
@@ -529,7 +538,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   }, [])
 
   /**
-   * The 璁剧疆 block: its committed values, its draft, and the ONE write path.
+   * The 设置 block: its committed values, its draft, and the ONE write path.
    *
    * The block commits on 「保存」 rather than on every click, so 「放弃」 has a
    * meaning and a half-finished edit cannot land in the settings document. Both
@@ -1011,7 +1020,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
             // previous wording reported "still bound to X" for a press that
             // saved nothing at all, which is what made the gap invisible.
             selected: saved
-              ? ` 路 ${t('row.accountsSaved')} ${inUse.accountName ?? inUse.id}`
+              ? ` · ${t('row.accountsSaved')} ${inUse.accountName ?? inUse.id}`
               : ` · ${t('row.accountsKept')} ${inUse?.accountName ?? configured[activeRegion] ?? '—'}`,
           }))
       }
@@ -1447,7 +1456,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * The ROLL is `orderTraeModels` and it is applied here as well as at
    * discovery, because a catalog saved by an older build carries the arrival
    * order — the very thing the reporter photographed. Re-sorting costs one
-   * comparison pass over 鈮?0 rows and makes the screen independent of which
+   * comparison pass over ≤40 rows and makes the screen independent of which
    * version wrote `lastCatalog`.
    *
    * Every action below still ranges over `visibleModels` (the whole catalog),
@@ -1837,7 +1846,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   /**
    * The CN check-in control for one account row.
    *
-   * The reward rides INSIDE the button ("绛惧埌 +150") instead of sitting beside
+   * The reward rides INSIDE the button ("签到 +150") instead of sitting beside
    * it as a second line, so the row says what the click pays without also
    * carrying a "150 credits per day" caption. Four states, none of which lies:
    *
@@ -1874,7 +1883,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   // the rest — that part is correct. But `pool.perAccountCheckinDevice` derives a
   // separate device id per account, so with it ON nothing is shared and the gate
   // must not fire. It used to fire unconditionally, which disabled every other
-  // account's button next to a row still offering `绛惧埌 +100`.
+  // account's button next to a row still offering `签到 +100`.
   // The settings mirror is authoritative, including an explicit `false`.
   // Status fields are fallbacks ONLY when the setting is absent; OR-ing them
   // would let an in-flight old document keep per-account devices enabled after
@@ -1953,7 +1962,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
         accountName: account.accountName,
         current,
         selected: account.selected === true,
-        meta: `${editionLabel(account.edition)} 路 ${sourceLabel(account.source)}`,
+        meta: `${editionLabel(account.edition)} · ${sourceLabel(account.source)}`,
         value: rowValue(state),
         refreshExpiresAtMs: account.refreshExpiresAtMs,
         error: notice === undefined ? undefined : t(notice.key, notice.params),
@@ -1978,14 +1987,14 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * The pool document carries the accounts but not their edition, source or
    * refresh-token countdown, so those three are spliced in here — by the same
    * `editionLabel` / `sourceLabel` / `refreshTokenWarning` the roster uses, so
-   * one account cannot read "鍥藉唴鐗?路 妗岄潰绔? in one table and something else in
+   * one account cannot read "国内版 · 桌面端" in one table and something else in
    * the next.
    */
   const poolDetails: Record<string, TraePoolRowDetail> = Object.fromEntries(
     (status.status === 'signed-in' ? status.accounts : []).map(account => {
       const warn = refreshTokenWarning(account.refreshExpiresAtMs, Date.now(), t, formatDateTime)
       return [account.id, {
-        meta: `${editionLabel(account.edition)} 路 ${sourceLabel(account.source)}`,
+        meta: `${editionLabel(account.edition)} · ${sourceLabel(account.source)}`,
         ...warn === undefined ? {} : { warn: warn.text, warnTone: warn.tone },
       }]
     }),
@@ -2018,8 +2027,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     ?? ((loaded as { sidebarPanelEnabled?: unknown } | undefined)?.sidebarPanelEnabled === true)
 
   /**
-   * The body BOTH surfaces draw: the region tabs, the section tabs and every
-   * section below them.
+   * The body BOTH surfaces draw: the section tabs and every section below
+   * them.
    *
    * Kept as one value because a page duplicate would be a copy that drifts —
    * the SURFACE changes the chrome around this tree, nothing inside it.
@@ -2034,65 +2043,18 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
             })}
           </p>
         : null}
-      <div className="dsm-trae-tabs" role="tablist" aria-label={title}>
-        {TRAE_PANELS.map(item => {
-          const regionStatus = statusByRegion[item]
-          const on = regionOn(item)
-          return (
-            // The switch lives beside the tab, never inside it: a
-            // checkbox nested in a <button role="tab"> is invalid HTML
-            // and its click would be swallowed by the tab handler
-            // (switching tabs instead of toggling the provider). The
-            // presentational wrapper keeps the tablist/tab relationship
-            // intact for assistive technology.
-            <div className="dsm-trae-tab-cell" role="presentation" key={item}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={item === activeRegion}
-                className={`dsm-trae-tab${item === activeRegion ? ' dsm-trae-tab-active' : ''}${on ? '' : ' dsm-trae-tab-off'}`}
-                onClick={() => { setActiveRegion(item) }}
-              >
-                {regionStatus === undefined
-                  ? null
-                  : <span aria-hidden="true" className="dsm-trae-tab-dot" style={dotStyle(regionStatus.status)} />}
-                {t('row.tabCn')}
-              </button>
-              {/* Same knob as the settings switches: a raw accent
-                  checkbox next to a styled toggle read as two different
-                  products in one card. */}
-              <label className="dsm-trae-switch dsm-trae-tab-switch" title={t('row.tabSwitchHint')}>
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={settingsScope?.getSnapshot().writable !== true || togglingRegion !== undefined}
-                  aria-label={t('row.tabSwitchAria', { region: t('row.tabCn') })}
-                  onChange={event => { void toggleRegion(item, event.currentTarget.checked) }}
-                />
-              </label>
-            </div>
-          )
-        })}
-      </div>
-      <div className="dsm-trae-region-summary">
-        <p className="dsm-trae-models-summary dsm-trae-tab-hint">{t('row.tabHint')}</p>
-        <p className="dsm-trae-models-summary">{t('row.tabCredentialHint')}</p>
-        <p className="dsm-trae-models-summary dsm-trae-free-quota-warn">{t('row.tabFreeQuotaWarn')}</p>
-      </div>
       {writeError === undefined
         ? null
         : <p className="dsm-trae-usage-error" role="alert">{t('row.settingsWriteFailed', { message: writeError })}</p>}
       {regionOn(activeRegion)
         ? null
-        : <p className="dsm-trae-tab-off-notice" role="status">{t('row.tabOffNotice')}</p>}
-      {/* THE CARD'S THREE SECTIONS. Above this row, the region tabs are
-          the SCOPE — which provider the whole card is about — and they
-          scroll with the content like any other header. These are the
-          sections of that one scope, so they are deliberately drawn in
-          the app's own settings idiom (an underlined strip) rather than
-          as a second row of boxed chips: two rows of boxes would read as
-          one six-way choice, and the region chips already mean "pick a
-          provider".
+        : <p className="dsm-trae-region-off-notice" role="status">{t('row.regionOffNotice')}</p>}
+      {/* THE CARD'S SECTIONS. These are deliberately drawn in the app's own
+          settings idiom (an underlined strip): they split ONE document
+          (this provider's accounts, models, capabilities and diagnostics)
+          into parts, and the provider itself is no longer a choice — with
+          one region left, its on/off switch lives with the other switches
+          in the capabilities section.
           Rendered only while signed in: a signed-out card is one screen
           of instructions, and a tab that hides the only thing it has to
           say would be worse than no tab. */}
@@ -2123,7 +2085,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
             {/* 「能力」 sits AFTER 「模型」: the catalog decides what can be
                 served, and these switches decide what the plugin may do with
                 what it serves — a sequence, not two unrelated piles. Reading
-                order then runs account 鈫?models 鈫?capabilities 鈫?diagnostics:
+                order then runs account → models → capabilities → diagnostics:
                 who is serving, what they serve, what the plugin may do with it,
                 and finally the facts a bug report needs.
 
@@ -2182,6 +2144,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           status={status}
           statusLabel={label}
           regionOn={activeRegionOn}
+          onToggleRegion={value => { void toggleRegion(activeRegion, value) }}
+          regionBusy={togglingRegion !== undefined}
           showPointsInMainUi={settingsEdits.showPointsInMainUi}
           onToggleShowPoints={value => { void writePreference('showPointsInMainUi', value) }}
           creditPosition={creditPositionOn(activeRegion)}
@@ -2256,6 +2220,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           status={status}
           statusLabel={label}
           regionOn={activeRegionOn}
+          onToggleRegion={value => { void toggleRegion(activeRegion, value) }}
+          regionBusy={togglingRegion !== undefined}
           showPointsInMainUi={settingsEdits.showPointsInMainUi}
           onToggleShowPoints={value => { void writePreference('showPointsInMainUi', value) }}
           creditPosition={creditPositionOn(activeRegion)}
@@ -2338,6 +2304,12 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                   </button>
                 </div>
               </div>
+              {/* WHY FREE MODELS GET A WARNING HERE. The line used to sit under
+                  the region row at the top of the card, where it read as a
+                  remark about the provider in general. It is about the FREE
+                  MODELS on this list, so it lives with the list — and the
+                  models section is the only section that has any. */}
+              <p className="dsm-trae-models-summary dsm-trae-free-quota-warn">{t('row.freeQuotaWarn')}</p>
               {/* ONE line of explanation for both buttons. The second
                   paragraph here said the same thing a different way
                   and only pushed the model list further down. */}
@@ -2451,7 +2423,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                                   <span className="dsm-trae-model-name">
                                     {model.name}
                                   {model.creditMultiplier === undefined ? null
-                                    : <span className="dsm-trae-model-name-rate">路 x{model.creditMultiplier.toFixed(2)}</span>}
+                                    : <span className="dsm-trae-model-name-rate">· x{model.creditMultiplier.toFixed(2)}</span>}
                                   {/* Issue #108/#109: the directory publishes it
                                       but no chat channel accepts it. Saying so
                                       on the row is the difference between "this
@@ -2614,7 +2586,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                 </button>
               </div>
               <p className="dsm-trae-model-capability-note">{t('row.contextBudgetHint')}</p>
-              {/* Per-panel 鐢熷浘 consent (opt-in). The tool is registered
+              {/* Per-panel 生图 consent (opt-in). The tool is registered
                   ONLY while this box is ticked, so an unticked box means
                   the model has no way to spend credits on images — the
                   grant is the affordance, not a hint. The two panels
@@ -2696,7 +2668,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                 <div className="dsm-trae-diag-row">
                   <span className="dsm-trae-diag-label">{t('row.diagRegion')}</span>
                   <span className="dsm-trae-diag-value">
-                    {t('row.tabCn')}
+                    {t('row.regionCn')}
                   </span>
                 </div>
                 {status.unsupportedRegion === undefined
@@ -2705,7 +2677,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                       <span className="dsm-trae-diag-label">{t('row.diagUnsupportedRegion')}</span>
                       <span className="dsm-trae-diag-value dsm-trae-diag-bad">
                         {status.unsupportedRegion.region.toUpperCase()}
-                        {' 路 '}
+                        {' · '}
                         {status.unsupportedRegion.accounts.join(', ')}
                       </span>
                     </div>}
@@ -2786,7 +2758,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                     return failures.length === 0
                       ? <span className="dsm-trae-diag-value">{t('row.diagNoFailures')}</span>
                       : <span className="dsm-trae-diag-value dsm-trae-diag-bad dsm-trae-diag-mono">
-                          {failures.join(' 路 ')}
+                          {failures.join(' · ')}
                         </span>
                   })()}
                 </div>
@@ -2800,7 +2772,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                   {status.quarantined === undefined || status.quarantined.length === 0
                     ? <span className="dsm-trae-diag-value">{t('row.diagQuarantineNone')}</span>
                     : <span className="dsm-trae-diag-value dsm-trae-diag-bad dsm-trae-diag-mono">
-                        {status.quarantined.map(item => item.quarantinedAs).join(' 路 ')}
+                        {status.quarantined.map(item => item.quarantinedAs).join(' · ')}
                       </span>}
                 </div>
               </div>
@@ -2852,7 +2824,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                       {item.accounts === undefined
                         ? t('row.quarantineAccountsUnknown')
                         : t('row.quarantineAccounts', { count: item.accounts })}
-                      {' 路 '}
+                      {' · '}
                       {t('row.quarantineBytes', { bytes: item.bytes })}
                     </span>
                   </li>
@@ -2870,7 +2842,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
                     <code>{item.path}</code>
                     <span className="dsm-trae-searched-reason">
                       {t(item.source === 'cli' ? 'row.sourceCli' : 'row.sourceDesktop')}
-                      {' 路 '}
+                      {' · '}
                       {t(item.reason === 'missing' ? 'row.reasonMissing' : item.reason === 'unreadable' ? 'row.reasonUnreadable' : 'row.reasonInvalid')}
                     </span>
                   </li>

@@ -128,8 +128,10 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
       new Response(JSON.stringify(usageDocument()), { status: 200 }))
     render(<TraeUsageCard t={t} settingsScope={scope() as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    // The tab hint is part of the block under test and only renders expanded.
-    await screen.findByText('row.tabHint')
+    // The provider switch is part of the block under test and only renders
+    // expanded. (It used to be the region row's tab hint — CN-ONLY moved the
+    // switch itself into the capabilities section.)
+    await screen.findByText(/row\.regionEnableLabel/)
 
     expect(TRAE_CARD_CSS).toContain('.dsm-trae-page[data-tabs-stuck=')
     const defined = styledClasses()
@@ -137,7 +139,7 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
     // The new blocks are really in the DOM (an empty collection would make the
     // "nothing is missing" assertion below pass for the wrong reason).
     expect(rendered).toContain('dsm-trae-pref')
-    expect(rendered).toContain('dsm-trae-switch')
+    expect(rendered).toContain('dsm-trae-pref-check')
     expect(rendered).toContain('dsm-trae-account-table')
     expect(rendered).toContain('dsm-trae-account-row-head')
     expect(rendered).toContain('dsm-trae-account-checkin')
@@ -177,7 +179,7 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
     })
     render(<TraeUsageCard t={t} settingsScope={scope() as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    await screen.findByText('row.tabHint')
+    await screen.findByText(/row\.regionEnableLabel/)
 
     fireEvent.click(screen.getByRole('button', { name: 'row.webLoginButton' }))
     // The pending phase is in the DOM once the Host has answered the start.
@@ -234,8 +236,9 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
     // "off" while the browser reports it checked.
     expect(TRAE_CARD_CSS).toMatch(/\.dsm-trae-switch-pill input:checked::after\{[^}]*transform:translateX/)
     expect(TRAE_CARD_CSS).toMatch(/\.dsm-trae-switch:has\(input:disabled\)/)
-    // Scoped: a pill INSIDE a tab chip reads as a second button. The tab row
-    // keeps the platform checkbox, so the pill rule must not be global.
+    // Scoped: a pill INSIDE another control reads as a second button. The
+    // preference lines keep the platform checkbox, so the pill rule must not
+    // be global.
     expect(TRAE_CARD_CSS).not.toMatch(/(^|\})\s*\.dsm-trae-switch input\{[^}]*appearance:none/)
   })
 

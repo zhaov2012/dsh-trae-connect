@@ -206,7 +206,7 @@ describe('the section surface', () => {
     expect(screen.queryByRole('button', { name: /row\.pageBack/ })).toBeNull()
     // The body is the SAME tree the card draws, present without a click.
     expect(screen.getAllByRole('checkbox', { name: /^row\.showPointsInMainUi\b/ }).length).toBeGreaterThan(0)
-    await waitFor(() => { expect(screen.getByText(/composer|row\.tabHint/u)).toBeTruthy() })
+    await waitFor(() => { expect(screen.getByText(/composer|row\.regionEnableLabel/u)).toBeTruthy() })
   })
 
   it('has rules behind every class it renders', () => {
@@ -274,23 +274,25 @@ describe('the section surface', () => {
     expect(base, 'base .dsm-trae-panels').not.toMatch(/background:/u)
   })
 
-  it('hides the region hint visually but keeps it for screen readers', () => {
-    // `display:none` would remove the sentence from the accessibility tree,
-    // and that sentence is the only place the "CN and enterprise share one
-    // login" exception is stated. clip keeps it readable; the 1px box keeps it
-    // out of the layout, which is where the 36px came from.
+  it('has no rules left for the region row it no longer draws', () => {
+    // CN-ONLY: the region row is gone from the DOM, so its rules are dead
+    // weight — and dead CSS is how a renamed class survives in the stylesheet
+    // and gets "restored" by the next person who finds the name. The section
+    // hint used to be visually hidden here; with the row gone there is no
+    // sentence left to hide, so the clip rule must go with it.
     //
-    // SCOPED for the same reason as the strip above: the card has no height
-    // pressure and lost a sentence it had no reason to lose.
-    const body = /\.dsm-trae-section \.dsm-trae-tab-hint\{([^}]*)\}/.exec(TRAE_CARD_CSS)?.[1] ?? ''
-    expect(body).toContain('clip')
-    expect(body).not.toContain('display:none')
-    expect(body).not.toMatch(/opacity:\s*0/u)
-    expect(body).toContain('width:1px')
-    // The unscoped rule must stay visible text.
-    const base = /^[^\n]*\.dsm-trae-tab-hint\{([^}]*)\}/mu.exec(TRAE_CARD_CSS)?.[1] ?? ''
-    expect(base, 'base .dsm-trae-tab-hint').not.toContain('clip')
-    expect(base, 'base .dsm-trae-tab-hint').not.toContain('width:1px')
+    // The CARD's own stylesheet, read from disk: `TRAE_CARD_CSS` also carries
+    // the appended shared block (`series-layout.ts`), which is maintained in
+    // sync with the sibling dsh-connect-workbuddy plugin and still has rules
+    // for a region row THERE. Those are not this plugin's dead weight.
+    const source = readFileSync(join(process.cwd(), 'src/client/styles.ts'), 'utf8')
+    expect(source).not.toContain('.dsm-trae-tab-hint')
+    expect(source).not.toContain('.dsm-trae-tabs')
+    expect(source).not.toContain('.dsm-trae-tab-cell')
+    expect(source).not.toContain('.dsm-trae-tab-dot')
+    // The provider switch moved to the capabilities section and keeps its own
+    // name — a rule for it must exist, or the box renders bare.
+    expect(TRAE_CARD_CSS).toContain('.dsm-trae-region-pref')
   })
 
   it('reflows the pool table on the TABLE width, not the viewport', () => {

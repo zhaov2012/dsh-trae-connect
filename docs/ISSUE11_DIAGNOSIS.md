@@ -84,7 +84,7 @@
 若某个会话此前选中了被关闭供应商的模型，路由消失后该会话再调用会报
 `NO_ADAPTER`（`no adapter registered for provider "..."`）。
 这是「彻底移除」的必然结果，**不能静默失败**——卡片在该 tab 上给出明确提示文案
-（`row.tabOffNotice`）。
+（`row.regionOffNotice`，供应商开关在「能力」栏里）。
 
 ### 读同一份真相
 

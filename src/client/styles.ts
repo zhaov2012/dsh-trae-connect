@@ -46,46 +46,16 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-mainui-switch-label input{margin:0;accent-color:var(--dsw-alias-brand-primary,#5686fe)}
 .dsm-trae-mainui-switch-label:has(input:disabled){opacity:.6;cursor:default}
 .dsm-trae-usage{display:flex;flex-direction:column;gap:16px;margin:0;padding:16px 0 4px}
-.dsm-trae-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.dsm-trae-tab-cell{display:flex;align-items:center;gap:4px;min-width:0;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;background:var(--dsw-alias-bg-layer-3,#2a2c33);transition:border-color .15s,background .15s}
-.dsm-trae-tab-cell:hover{border-color:var(--dsw-alias-label-dimmed,#777)}
-/* The selected tab is marked on its CHIP, not on the button inside it: an
-   inset ring on an inner button, inside a bordered strip, drew two borders
-   a few pixels apart and read as a rendering mistake. The chip carries the
-   accent border, so the switch beside the label stays in the same unit. */
-.dsm-trae-tab-cell:has(.dsm-trae-tab-active){border-color:var(--dsw-alias-brand-primary,#5686fe);background:var(--dsw-alias-bg-layer-2,#232529)}
-.dsm-trae-tab{appearance:none;font:inherit;cursor:pointer;flex:1;min-width:0;border:0;border-radius:7px;padding:0;color:var(--dsw-alias-label-tertiary,#999);font-size:13px;font-weight:600;line-height:20px;background:transparent;text-align:left;transition:color .15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsm-trae-tab:hover:not(:disabled):not(.dsm-trae-tab-active){color:var(--dsw-alias-label-primary,#e6e6e6)}
-.dsm-trae-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#5686fe);outline-offset:1px}
-.dsm-trae-tab-active{color:var(--dsw-alias-label-primary,#e6e6e6)}
-.dsm-trae-tab-off{opacity:.55}
-/* Same checkbox as the settings block (.dsm-trae-switch); only the padding
-   differs, so it sits inside the tab cell without crowding the label. */
-.dsm-trae-tab-switch{flex:none;margin-left:auto;padding-left:10px;border-left:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
-.dsm-trae-tab-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:baseline}
-.dsm-trae-tab-hint{margin:0;padding:0 2px;color:var(--dsw-alias-label-tertiary,#999);font-size:12px;line-height:18px}
-/* THE TWO SETTINGS-SURFACE TWEAKS, SCOPED (learned the hard way, post-release).
- *
- * 下面两条原本是**无作用域**的：一条把供应商说明行视觉隐藏，一条把分栏条改成
- * sticky 并加一层底色。它们写的时候只想到设置面板那一列（564px、外壳自带滚动），
- * 但那两处 DOM 是**三个界面共用的**——卡片、整页、设置页画的是同一棵树。
- *
- * 结果在卡片上是两个回归（实测）：说明行在卡片里也消失了（卡片有自己的宽度、
- * 有自己的节奏，那里根本没有纵向空间压力），分栏条拿到 position:sticky 却没有
- * 滚动祖先，且底色取了 layer-2 而卡片本身是 layer-3，于是在卡片上压出一条
- * 比周围更浅的色带。
- *
- * 所以两条都挪到 .dsm-trae-section 之下——那是"只在设置面板里生效"的结构标记，
- * 也是这些改动的唯一理由所在（外壳的滚动列与 564px 的宽度）。卡片与整页保持
- * 原样：它们没有面板外壳，也就没有这些约束。 */
-.dsm-trae-section .dsm-trae-tab-hint{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
-/* SECTION TABS: the card's own top-level split (account / models / diagnostics).
- *
- * Deliberately NOT the boxed chips above. Those are the REGION scope — a
- * three-way choice of which PROVIDER this whole card is about, each chip
- * carrying its own on/off switch — while these are panels of ONE document, the
- * shape a reader already knows from the app's own settings window. Two rows of
- * boxes would read as one six-way choice.
+/* CN-ONLY: the region chip row is gone — one provider is not a choice — and
+ * with it the dot, the chip border and the visually-hidden hint line that
+ * only existed to describe that row. The provider's own on/off switch lives
+ * with the other switches in the capabilities section, on the pref lines
+ * below. */
+/* SECTION TABS: the card's own top-level split (account / models /
+ * capabilities / diagnostics) — panels of ONE document, the shape a reader
+ * already knows from the app's own settings window. (CN-ONLY: they used to
+ * sit BELOW a row of boxed chips that picked the provider; that row is gone,
+ * so the strip is the only tab strip on the card.)
  *
  * The hidden ATTRIBUTE on each panel is what does the work: an inactive panel
  * stays MOUNTED, so switching back does not refetch, a half-filled model draft
@@ -107,10 +77,10 @@ export const TRAE_CARD_CSS = `
  * top:-1px 而不是 0：分栏条自己的 border-bottom 画在盒子外侧，写成 0 会在它上方
  * 留一条 1px 的缝，滚动的行会从这条缝里露出来。 */
 .dsm-trae-panels{display:flex;align-items:stretch;gap:2px;margin:4px 0 0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
-/* 分栏条只在设置面板里钉住（见上方 .dsm-trae-tab-hint 的长注释：这两条原本无
- * 作用域，在卡片上留下两个回归）。卡片与整页没有"外壳的滚动列"，那里的分栏条
- * 跟着内容正常滚走即可；sticky 在没有滚动祖先时不会生效，却会把底色带进来——
- * 而底色取 layer-2，卡片本身是 layer-3，色差在卡片上就成了一条浅色带。 */
+/* 分栏条只在设置面板里钉住（见上方 .dsm-trae-panels 的长注释：为什么不能
+ * 无作用域地写）。卡片与整页没有"外壳的滚动列"，那里的分栏条跟着内容正常滚走
+ * 即可；sticky 在没有滚动祖先时不会生效，却会把底色带进来——而底色取 layer-2，
+ * 卡片本身是 layer-3，色差在卡片上就成了一条浅色带。 */
 .dsm-trae-section .dsm-trae-usage .dsm-trae-panels{position:sticky;top:-1px;z-index:2;padding:0;background:var(--dsw-alias-bg-layer-2,#24262c)}
 .dsm-trae-panel-tab{appearance:none;font:inherit;cursor:pointer;border:0;background:transparent;padding:7px 11px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--dsw-alias-label-tertiary,#999);font-size:13px;font-weight:600;line-height:20px;white-space:nowrap;transition:color .15s,border-color .15s}
 .dsm-trae-panel-tab:hover:not(.dsm-trae-panel-tab-active){color:var(--dsw-alias-label-primary,#e6e6e6)}
@@ -144,7 +114,7 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-diag-hint{margin:10px 0 0;color:var(--dsw-alias-label-tertiary,#999);font-size:12px;line-height:18px}
 .dsm-trae-credits-unavailable{margin:10px 0 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
 .dsm-trae-account-value-muted{color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px}
-.dsm-trae-tab-off-notice{margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
+.dsm-trae-region-off-notice{margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
 .dsm-trae-usage-account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:14px;background:var(--dsw-alias-bg-layer-2,#24262c)}
 .dsm-trae-usage-account-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .dsm-trae-usage-expiry{padding-left:19px;color:var(--dsw-alias-label-tertiary,#9aa0a8);font-size:12px;line-height:18px}
@@ -203,6 +173,14 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-pref b{font-weight:500;color:var(--dsw-alias-label-primary,#e6e6e6)}
 .dsm-trae-pref-hint{color:var(--dsw-alias-label-tertiary,#9aa0a8);font-size:12px;line-height:17px}
 .dsm-trae-pref span{min-width:0}
+/* THE PROVIDER SWITCH — the first line of the 「能力」 list.
+ *
+ * It used to be a chip in the card's region row, where it was one control
+ * among a row of tabs. Here it governs every line below it (with it off, the
+ * others describe something the plugin may not do at all), so it gets a rule
+ * of its own: a hairline under it separates "the provider" from "what this
+ * provider is allowed to do". */
+.dsm-trae-region-pref{padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
 /* The credit readout's seat picker (learned from workbuddy #62). Its OWN label
    class, deliberately not the plain .dsm-trae-pref the two checkboxes use: a
    query for "the composer-credits switch" must not be able to pick this control
@@ -355,6 +333,10 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-models-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .dsm-trae-models-title{margin:0;color:var(--dsw-alias-label-primary,#e6e6e6);font-size:14px;font-weight:600;line-height:20px}
 .dsm-trae-models-summary{margin:2px 0 0;color:var(--dsw-alias-label-tertiary,#999);font-size:12px;line-height:18px}
+/* The free-model caution keeps the tertiary summary look, and only shifts to
+ * the warn token so the reader can tell it apart from the other one-liners
+ * around it. It is about the FREE MODELS on the list below. */
+.dsm-trae-free-quota-warn{color:var(--dsw-alias-state-warn-primary,#b45309)}
 /* CATALOG SHAPE (issue #52): search + channel groups.
  *
  * The catalog is the union of every Trae mode, so a flat list reads as "a mess

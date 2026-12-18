@@ -111,7 +111,7 @@ async function renderOpen(scope: unknown): Promise<void> {
   stubUsage(usageDocument())
   render(<TraeUsageCard t={t} settingsScope={scope as never} />)
   fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-  await screen.findByText('row.tabHint')
+  await screen.findByText(/row\.regionEnableLabel/)
   const capabilities = Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-panels [role="tab"]'))
     .find(element => element.id === 'dsm-trae-tab-capabilities')
   if (capabilities === undefined) throw new Error('no capabilities tab')
@@ -190,7 +190,7 @@ describe('the card switch', () => {
     stubUsage(usageDocument({ sidebarPanelEnabled: true }))
     render(<TraeUsageCard t={t} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    await screen.findByText('row.tabHint')
+    await screen.findByText(/row\.regionEnableLabel/)
     // The switch lives in 「能力」 now, so that section must be shown before the
     // box exists in the accessibility tree.
     const capabilities = Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-panels [role="tab"]'))
@@ -234,7 +234,7 @@ describe('the card switch', () => {
     }
     render(<TraeUsageCard t={t} settingsScope={scope as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    await screen.findByText('row.tabHint')
+    await screen.findByText(/row\.regionEnableLabel/)
     const capabilities = Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-panels [role="tab"]'))
       .find(element => element.id === 'dsm-trae-tab-capabilities')
     if (capabilities === undefined) throw new Error('no capabilities tab')

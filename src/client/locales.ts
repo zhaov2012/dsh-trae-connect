@@ -5,8 +5,7 @@
  */
 
 export const en = {
-  "row.tabCredentialHint": "This build speaks to the domestic (CN) Trae service only.",
-  "row.tabFreeQuotaWarn": "Free models can still encounter upstream request limits or busy responses.",
+  "row.freeQuotaWarn": "Free models can still encounter upstream request limits or busy responses.",
   "row.poolFailoverHint": "Trae also tries another account after server failures. Invalid requests and model permission refusals are reported directly.",
   "row.iconStyleLabel": "Icon style",
   "row.iconStyleHint": "Updates the sidebar and page icons immediately. Saved separately for this plugin in this browser.",
@@ -25,15 +24,14 @@ export const en = {
   'row.desc': 'Use Trae domestic models in DSH. Manage accounts, select models, view credits and claim daily check-in rewards. Refreshing the model catalog also updates credit multipliers.',
   'row.expand': 'Expand',
   'row.collapse': 'Collapse',
-  'row.tabCn': 'Domestic',
-  'row.tabHint': 'The domestic version is the only Trae provider this build offers. Uncheck the box above to take its models out of the DSH model picker; the account, credits and model settings are kept.',
-  'row.tabSwitchHint': 'Uncheck to switch this provider off. Its models disappear from the DSH model picker; your account, credits, and model settings are kept and return when you check it again.',
-  'row.tabSwitchAria': 'Offer the {region} provider to DSH',
-  'row.tabOffNotice': 'This provider is switched off. None of its models are offered to DSH. Your account, credits, and model settings are kept. Check the box above the tab to bring it back.',
+  'row.regionCn': 'Domestic',
+  'row.regionEnableLabel': 'Offer the {region} provider to DSH',
+  'row.regionSwitchHint': 'Switch this provider off to take its models out of the DSH model picker. Your account, credits, and model settings are kept, and come back when you switch it on again.',
+  'row.regionOffNotice': 'This provider is switched off. None of its models are offered to DSH. Your account, credits, and model settings are kept. Switch it back on under Capabilities.',
   // SECTION TABS: the card's own top-level split (account / models /
-  // diagnostics). The region row above them is the SCOPE — which provider the
-  // whole card is about — while these are sections of ONE document, so the copy
-  // names a section and never a provider.
+  // capabilities / diagnostics). They split ONE document — this provider's —
+  // so the copy names a section and never a provider. The provider's own
+  // on/off switch sits with the other switches in the capabilities section.
   'row.panelAria': 'Card sections',
   'row.panelAccounts': 'Account',
   'row.panelCapabilities': 'Capabilities',
@@ -545,8 +543,7 @@ export const en = {
 export type TraeSettingsKey = keyof typeof en
 
 export const zh: Record<TraeSettingsKey, string> = {
-  "row.tabCredentialHint": "本插件只对接 Trae 国内版（CN）服务。",
-  "row.tabFreeQuotaWarn": "免费模型也可能遇到上游请求限制或服务繁忙。",
+  "row.freeQuotaWarn": "免费模型也可能遇到上游请求限制或服务繁忙。",
   "row.poolFailoverHint": "Trae 也会在服务端故障时尝试换号；参数错误和模型权限不足会直接显示报错。",
   "row.iconStyleLabel": "图标样式",
   "row.iconStyleHint": "立即更新侧边栏和页面图标，当前浏览器分别保存每个插件的选择。",
@@ -565,14 +562,13 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.desc': '在 DSH 中使用 Trae 国内版模型。可管理账号、选择模型、查询积分和领取每日签到奖励。刷新模型目录时，插件同时更新积分倍率。',
   'row.expand': '展开',
   'row.collapse': '收起',
-  'row.tabCn': '国内版',
-  'row.tabHint': '本版本只提供国内版这一路 Trae 供应商。取消上方勾选即可把它的模型从 DSH 模型列表中移除，账号、积分和模型设置都会保留。',
-  'row.tabSwitchHint': '关闭此开关后，插件会从模型列表中隐藏该区域的模型，并保留账号和设置。再次打开开关即可恢复。',
-  'row.tabSwitchAria': '启用{region}模型',
-  'row.tabOffNotice': '该区域已关闭，账号和设置已保留。勾选上方开关可恢复模型。',
-  // 分栏：卡片自己的顶层切分（账号 / 模型 / 诊断）。上面那排地区是「作用域」——
-  // 整张卡片讲的是哪个供应商——而这一排是同一份文档的分栏，所以文案说的是
-  // 「栏」，不是「供应商」。
+  'row.regionCn': '国内版',
+  'row.regionEnableLabel': '启用{region}模型',
+  'row.regionSwitchHint': '关闭此开关后，插件会从模型列表中隐藏该区域的模型，并保留账号和设置。再次打开开关即可恢复。',
+  'row.regionOffNotice': '该区域已关闭，账号和设置已保留。可在「能力」里重新打开开关恢复模型。',
+  // 分栏：卡片自己的顶层切分（账号 / 模型 / 能力 / 诊断）。这一排拆的是同一份
+  // 文档——就是这一个供应商的文档——所以文案说的是「栏」，不是「供应商」。
+  // 供应商自己的开关和别的开关一起放在「能力」栏里。
   'row.panelAria': '卡片分区',
   'row.panelAccounts': '账号',
   'row.panelCapabilities': '能力',

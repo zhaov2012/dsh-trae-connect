@@ -173,7 +173,7 @@ describe('the card splits into three sections', () => {
     fireEvent.click(tab('diag'))
     const text = panel('diag').textContent ?? ''
     expect(text).toContain('row.diagRegion')
-    expect(text).toContain('row.tabCn')
+    expect(text).toContain('row.regionCn')
     // The provider id is what a bug report is actually correlated on, so it is
     // printed verbatim rather than translated.
     expect(text).toContain('trae')
@@ -298,25 +298,25 @@ describe('the card splits into three sections', () => {
     }
   })
 
-  it('keeps the region scope untouched when the section changes', async () => {
+
+  it('has no region scope row: one provider is not a choice', async () => {
     await renderOpen()
-    // The region row is a DIFFERENT tablist: these section tabs select a part
-    // of one provider's card, never the provider itself.
-    //
-    // CN-ONLY: the row now holds exactly ONE tab. The assertion is inverted on
-    // purpose — a second tab here would mean a provider this build does not
-    // serve is still being offered, and the section tabs would have something
-    // to switch away from.
-    const regionTabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.dsm-trae-tabs [role="tab"]'))
-    expect(regionTabs().map(button => button.textContent)).toEqual(['row.tabCn'])
-    const regionBefore = regionTabs().find(button => button.getAttribute('aria-selected') === 'true')?.textContent
-    expect(regionBefore).toBe('row.tabCn')
+    // CN-ONLY: the region row is GONE, not reduced to a row of one. It offered
+    // a choice that does not exist, and with it the row's own on/off switch —
+    // which now lives with the other switches in the capabilities section.
+    expect(document.querySelector('.dsm-trae-tabs')).toBeNull()
+    // The section strip is the only tablist left on the card.
+    const tablists = Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"]'))
+    expect(tablists).toHaveLength(1)
+    expect(tablists[0]?.className).toContain('dsm-trae-panels')
 
+    // The provider switch is a SWITCH, not a tab: it stays put when the section
+    // changes, and it stays in the capabilities section.
+    expect(panel('capabilities').querySelector('.dsm-trae-region-pref')).not.toBeNull()
+    expect(panel('accounts').querySelector('.dsm-trae-region-pref')).toBeNull()
     fireEvent.click(tab('models'))
-    const regionAfter = regionTabs().find(button => button.getAttribute('aria-selected') === 'true')?.textContent
-    expect(regionAfter).toBe(regionBefore)
+    expect(panel('capabilities').querySelector('.dsm-trae-region-pref')).not.toBeNull()
   })
-
   it('carries no control in the diagnostics section', async () => {
     await renderOpen()
     fireEvent.click(tab('diag'))

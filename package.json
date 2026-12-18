@@ -2,7 +2,7 @@
   "name": "dsh-trae-connect",
   "displayName": "DSH Trae Connect",
   "description": "把 Trae 国内版模型接入 DeepSeek Harness：提供用量/积分概览与每日签到领取。· fork 版：新增网页登录（免装 Trae 桌面端）与 dsh-trae-connect 改名。",
-  "version": "4.20.0",
+  "version": "4.20.1",
   "author": "abner",
   "copyright": "Copyright (c) 2026 abner (dsh-trae-connect fork) · Copyright (c) 2026 LaoDing (original dsh-connect-trae)",
   "license": "MIT",

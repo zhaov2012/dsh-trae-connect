@@ -177,8 +177,8 @@ addEventListener('load', () => {
     if (el) out[key] = { ...box(el), scrollH: el.scrollHeight, text: (el.textContent || '').trim().slice(0, 40) }
   }
   part('.dsm-trae-section-head', 'head')
-  part('.dsm-trae-tabs', 'regionChips')
-  part('.dsm-trae-tab-hint', 'regionHint')
+  // CN-ONLY: there is no region row and no region hint any more — one
+  // provider is not a choice. The probes for both were deleted with them.
   part('.dsm-trae-panels', 'sectionStrip')
   part('.dsm-trae-prefs', 'prefs')
   part('.dsm-trae-accounts', 'accounts')
@@ -211,9 +211,6 @@ addEventListener('load', () => {
     const pad = parseFloat(cs(el, 'padding-left') || '0') + parseFloat(cs(el, 'padding-right') || '0')
     return { fixedCount: fixed, gaps: Math.round(gaps), pad: Math.round(pad), total: Math.round(gaps + pad) }
   })()
-  out.regionChipsCells = Array.from(document.querySelectorAll('.dsm-trae-tab-cell')).map(el => ({
-    text: (el.textContent || '').trim().slice(0, 20), ...box(el),
-  }))
   out.panelTabs = Array.from(document.querySelectorAll('.dsm-trae-panel-tab')).map(el => ({
     text: (el.textContent || '').trim().slice(0, 20),
     active: el.classList.contains('dsm-trae-panel-tab-active'),

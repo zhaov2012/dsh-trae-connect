@@ -147,15 +147,13 @@ addEventListener('load', () => {
     id: el.id, text: (el.textContent||'').trim(), selected: el.getAttribute('aria-selected'), ...box(el),
     underline: cs(el,'border-bottom-color'),
   }))
-  out.regions = Array.from(document.querySelectorAll('.dsm-trae-tabs .dsm-trae-tab')).map(el => ({
-    text: (el.textContent||'').trim(), selected: el.getAttribute('aria-selected'), ...box(el),
-  }))
   out.tabpanels = Array.from(document.querySelectorAll('.dsm-trae-panel')).map(el => ({
     id: el.id, hidden: el.hidden, ...box(el),
   }))
-  const regionRow = document.querySelector('.dsm-trae-tabs')
   const sectionStrip = document.querySelector('.dsm-trae-panels')
-  out.regionRow = regionRow ? box(regionRow) : null
+  // CN-ONLY: the region row is gone from the DOM for good. Asserting its
+  // absence is the point — if it ever comes back, this audit says so.
+  out.regionRowAbsent = document.querySelector('.dsm-trae-tabs') === null
   out.sectionStrip = sectionStrip ? box(sectionStrip) : null
   out.modelActions = one('.dsm-trae-model-actions')
   out.docHeight = document.body.scrollHeight
