@@ -1899,20 +1899,32 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     ...status.status === 'signed-in' && status.pool !== undefined ? { poolAccounts: status.pool.accounts } : {},
   })
 
-  const claimViewOf = (accountId: string, state: TraeWebAccountState | undefined): { label: string; title: string; disabled: boolean; busy: boolean; claimable: boolean; settled: 'claimed' | 'device' | undefined } => {
+  const claimViewOf = (accountId: string, state: TraeWebAccountState | undefined): { label: string; title: string; disabled: boolean; busy: boolean; claimable: boolean; settled: 'claimed' | 'device' | undefined; signInRequired: boolean; readFailedReason: string | undefined } => {
     const checkin = state?.checkin
+    /**
+     * The stored credential was rejected upstream (HTTP 401): the user has to
+     * sign in again before anything can be claimed.
+     *
+     * It outranks the upstream `enabled` flag, which still reports the check-in
+     * activity as available — the activity exists, this credential just cannot
+     * reach it any more. Without this, the row offered a claim that could only
+     * be refused, and a greyed button that never said why.
+     */
+    const signInRequired = state?.signInRequired === true
     const reward = checkin === undefined ? undefined : formatNumber(checkin.credits)
     const claimed = checkin?.checkedIn === true
     const deviceSpent = deviceClaimedToday
     const spending = claimingFor === accountId
-    const usable = checkin !== undefined && checkin.enabled
-    const title = reward === undefined || !usable
-      ? t('row.checkinDisabled')
-      : deviceSpent && !claimed
-        ? t('row.checkinDeviceSpent')
-        : claimed
-          ? t('row.checkinClaimed')
-          : t('row.checkinReward', { reward })
+    const usable = !signInRequired && checkin !== undefined && checkin.enabled
+    const title = signInRequired
+      ? t('row.checkinSignInRequired')
+      : reward === undefined || !usable
+        ? t('row.checkinDisabled')
+        : deviceSpent && !claimed
+          ? t('row.checkinDeviceSpent')
+          : claimed
+            ? t('row.checkinClaimed')
+            : t('row.checkinReward', { reward })
     return {
       label: spending
         ? t('row.checkinClaiming')
@@ -1932,9 +1944,21 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
        * False when there is nothing left to DO: a disabled "already claimed"
        * button restates the status line above it, in grey, forever. Callers
        * drop the control instead of buying it a permanent disabled state.
+       *
+       * A rejected credential belongs here too: the click would be refused
+       * upstream, so the control is dropped and the row says why.
        */
-      claimable: !claimed && !deviceSpent,
+      claimable: !signInRequired && !claimed && !deviceSpent,
       settled: claimed ? 'claimed' : deviceSpent ? 'device' : undefined,
+      /**
+       * The two verdicts the ROSTER cell draws as text instead of a control:
+       * a refused credential, and a read that never answered.
+       *
+       * A refused credential outranks the read failure — they are the same
+       * event seen twice, and only one of them tells the user what to do.
+       */
+      signInRequired,
+      readFailedReason: signInRequired ? undefined : state?.checkinError,
     }
   }
   /**
@@ -1976,6 +2000,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
             busy: view.busy,
             claimable: view.claimable,
             settled: view.settled,
+            signInRequired: view.signInRequired,
+            readFailedReason: view.readFailedReason,
           }
         })(),
       }

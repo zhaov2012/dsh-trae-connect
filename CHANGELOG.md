@@ -1,5 +1,49 @@
 # Changelog
 
+## 4.20.3 (2026-12-19)
+
+### Changes
+
+#### 账号池的「删除」不再一点就删：先弹一个确认气泡
+
+**为什么。** 删一个账号会同时抹掉插件自己那份凭据、把账号从 Trae 桌面端登出、去掉池成员与草稿选择——在一列长得差不多的按钮里点错一次就没了，所以「问一句」比「再点一次」便宜。
+
+**怎么做的。** 按钮只**弹出一个确认气泡**，删除在气泡里再点一次「删除」才发生。**没有用宿主那个现成气泡**：宿主的气泡是常驻 DOM、靠 opacity 藏起来的——关闭时它仍在无障碍树里，里面的按钮仍可聚焦（`aria-hidden` 里有可聚焦元素 + 键盘陷阱）。这里改成**只在打开时挂载**，关闭时彻底不在树里；入场动画补上常驻气泡本来就有、但被 opacity 吃掉的那段过渡。
+
+**这一轮对抗式审查揪出的三个真问题（都已修）。**
+
+| 问题 | 为什么会出事 | 怎么修 |
+| --- | --- | --- |
+| armed 状态跟着行「换身份」 | 名册是轮询的：账号退出名册但仍在成员列表里，行会从成员行变成幽灵行（ghost row），**accountId 是同一个**。只按 id 记 armed 状态的话，旧气泡卸载、新气泡一挂上就是打开的——没人问的问题自己弹出来，还把焦点抢走 | armed 的键带上**行的种类**（`member:` / `ghost:`），再补一道对账：armed 的键背后没有行了就清掉 |
+| 关闭气泡不还焦点 | 气泡是 portaled 的，关闭即卸载，焦点被浏览器丢回 `<body>`，键盘用户被扔到文档开头 | 记住「曾经打开过」，关闭时若焦点真的丢了就还给触发按钮（别人点了别的控件、焦点已经不在时就不抢） |
+| 气泡不跟着按钮走 | 气泡是 fixed 定位；锚点移动（上面的行没了、保存条出现、名册重排）不触发 scroll/resize，共享的 hook 看不见锚点动了 | 打开时按帧比对按钮的盒子，动了就重新定位（jsdom 没有布局，所以这条靠手写几何来测） |
+
+**验证。** 两个关键用例都**先红后绿**：回退修复后，`the bubble does not open by itself when the armed row changes kind` 报出 `role="dialog"` 还在；`the bubble follows the button when the row moves` 报出气泡停在 `191px`、没跟到 `291px`。该轮 `pnpm run check` exit 0（132 文件 / 1702 例全过，typecheck 与 build 绿），`pnpm run verify:privacy` 17 checks 全 OK、无 skip。
+
+### Fixes
+
+#### 签到那一列开始说真话：凭据被上游拒绝时不再显示「已签到」
+
+**症状。** 账号池里一个账号的凭据已经过期（上游 401），签到那一列却还写着「已签到」；旁边的签到按钮是灰的，点不动，也从不说为什么。同一列里另一个账号明明还没签到，却因为设备名额被别人占了，也显示成「已签到」。
+
+**原因。** 两层叠在一起。
+
+第一层在服务端：`checkinState()` 的 `catch {}` 是空的——读取失败时它既不删缓存也不记原因，这一行的测量就留成「没有」。而快速首屏读的是**上一次**的缓存：那次读成功了，于是「已签到」被缓存下来，被拒的凭据从此一直显示着那句旧话。第二层在客户端：`checkedInToday` 缺失时，旧代码把缺省当成 `false` 渲染出来——**一个没测过的数被渲染成了一个确定的结论**。
+
+**怎么修的。**
+
+- `src/failure.ts` 新增 `isCredentialRejected()`：上游的 401/403 算「凭据被拒」；本机那句 `access token expired / refresh token is invalid / sign in again` 也算——刷新令牌没了的时候上游根本不会被问，但结论一样是「得重新登录」。**5xx 与网络故障不算**：那是一次抖动，让用户去登录只会白跑一趟，上游的消息格式（「Trae usage endpoint … returned HTTP 5xx」）与本机那句也不会混淆。
+- `src/web-status.ts`：`TraePoolCheckinState.checkedIn` 改成可选——「没测到」与「没签到」从此是两回事；`safeMessage` 导出给 Host 用（脱敏规则只有一份，不抄第二份）。
+- `src/index.ts`：`checkinState()` 读失败时**删掉那一行的缓存**（缓存正是那句谎话的来源），并把原因记在这一行上；一个坏凭据只脏它自己那一行，**不清空整列**。`accountStateOf()` 同理记 `checkinError` / `signInRequired`。
+- `src/status-paths.ts`：池行与单账号状态各加 `checkinError`（读失败的原因）与 `signInRequired`（凭据被拒）。
+- 客户端：池行在凭据被拒时显示「需重新登录」、读失败时显示「读取失败」（悬停看原因），两种情况都不给签到按钮——那个按钮点了也只会被上游拒；账号名册那一行同样不再渲染一个没测到的结论，而是说「需重新登录」或「读取失败」。
+
+**验证。** 两个新 spec 全部**先红后绿**：`tests/checkin-credential-rejected.spec.ts`（7 例）红在 `isCredentialRejected is not a function` 与 `expected undefined to be true`；`tests/card-checkin-signin-required.spec.tsx`（8 例）红在找不到「需重新登录」/「读取失败」、以及那个点不动的按钮还在。
+
+三个门禁分别跑过：`pnpm run typecheck` exit 0（server 与 client 两份 tsconfig）、`pnpm test` 134 文件 / 1717 例全过、`pnpm exec tsdown --out-dir <临时目录>` 构建 exit 0（四个产物 cli.js / client.js / index.js / index.d.ts 都在）。**没有跑 `pnpm run check` 这条合并命令**：它包含 `build`，而 build 会清空并重写工作区里的 `lib/`（`docs/HANDOFF.md` §6 记着 2026-10-24 在工作区重建 `lib/` 连崩三次 DSH 渲染进程），所以构建验证改到临时目录做，工作区的 `lib/` 一个字节没动。`pnpm run verify:privacy` 17 项全过、无 skip。
+
+**范围。** 只动了「读签到状态」这一条路：领取（claim）的路径没改，自动签到的调度没改，签到设备号的规则没改。
+
 ## 4.20.2 (2026-12-19)
 
 ### Changes

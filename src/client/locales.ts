@@ -124,6 +124,10 @@ export const en = {
   'row.checkinDeviceSpent': 'This machine already used today\'s check-in — Trae allows one per device per day, so this account cannot claim here today. Claim it on another device or from the account that checked in, or come back tomorrow.',
   'row.checkinDisabled': 'This account has no check-in activity available.',
   'row.checkinDeviceSpentShort': 'Device used',
+  // The stored credential was rejected upstream, so the user has to sign in
+  // again before anything can be claimed. It says nothing about today's
+  // check-in, and it is the only thing the user can act on.
+  'row.checkinSignInRequired': 'Sign in again',
   'row.subscriptionLabel': 'Subscription',
   'row.subscribed': 'Active package',
   'row.noPackage': 'No active package',
@@ -439,6 +443,9 @@ export const en = {
   'row.poolCheckedIn': 'Checked in',
   'row.poolNotCheckedIn': 'Not checked in',
   'row.poolCheckinUnknown': 'Unknown',
+  // The read failed, so this row has no figure. That is not the same as a
+  // row that was never checked — and not the same as a dead credential.
+  'row.poolCheckinUnavailable': 'Unavailable',
   'row.poolDeviceUsed': 'device used',
   'row.poolTestingPerRow': 'testing…',
   'row.poolProbeOk': 'works',
@@ -660,6 +667,8 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.checkinDeviceSpent': 'Trae 每台设备每天只能签到一次。本机今日已签到，当前账号今天无法在本机领取。请换一台尚未签到的设备，或明天再试。',
   'row.checkinDisabled': '该账号当前没有可用的签到活动。',
   'row.checkinDeviceSpentShort': '本机已签',
+  // 保存的凭据被上游拒绝，用户必须重新登录才能领取；这不是今天签到与否的问题。
+  'row.checkinSignInRequired': '需重新登录',
   'row.subscriptionLabel': '订阅状态',
   'row.subscribed': '已有套餐',
   'row.noPackage': '无套餐',
@@ -937,6 +946,8 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.poolCheckedIn': '已签到',
   'row.poolNotCheckedIn': '未签到',
   'row.poolCheckinUnknown': '未知',
+  // 读取失败，这一行没有数据；与「从未签到」「凭据失效」都不是一回事。
+  'row.poolCheckinUnavailable': '读取失败',
   'row.poolDeviceUsed': '本设备今日已用',
   'row.poolTestingPerRow': '测速中…',
   'row.poolProbeOk': '正常',

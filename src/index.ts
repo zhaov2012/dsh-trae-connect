@@ -65,7 +65,8 @@ import type { TraeRawDiagnostic } from './raw-diagnostic.ts'
 import { TraeDelegatingUpstreamClient } from './delegating-upstream.ts'
 import { MAX_PROBE_INPUT_TOKENS, probeBody, probeModelsSequentially, probeOneModel } from './model-probe.ts'
 import { TraeUsageClient } from './usage.ts'
-import { registerTraeUsageRoute, toCheckin, toCredits, type TraePoolCheckinState, type TraePoolDeps } from './web-status.ts'
+import { registerTraeUsageRoute, safeMessage, toCheckin, toCredits, type TraePoolCheckinState, type TraePoolDeps } from './web-status.ts'
+import { isCredentialRejected } from './failure.ts'
 import type { TraePoolPreferences, TraeRefreshIntervalMinutes } from './status-paths.ts'
 import { poolAutoSelectionEnabled, billableMembers, effectiveMembersOf, pickAccount, poolCreditsOf, poolKeyOfPanel, rankPool, resolveTargetModel } from './account-pool.ts'
 import type { TraePoolCredits, TraePoolMember, TraePoolOutcome, TraePoolProbe } from './account-pool.ts'
@@ -1350,7 +1351,18 @@ export function apply(ctx: Context, config: Config): void {
         // failure does not take the whole row down.
         const [snapshot, checkin] = await Promise.allSettled([client.snapshot(), client.checkinStatus()])
         if (snapshot.status === 'fulfilled') state.credits = toCredits(snapshot.value)
-        if (checkin.status === 'fulfilled') state.checkin = toCheckin(checkin.value)
+        if (checkin.status === 'fulfilled') {
+          state.checkin = toCheckin(checkin.value)
+        } else {
+          // A failed read is a REASON, not a figure: the row keeps its place in
+          // the table and says why it has no check-in. Without this the client
+          // saw `checkin === undefined` and rendered a greyed-out 签到 button
+          // that never explained itself.
+          state.checkinError = safeMessage(checkin.reason)
+          // Only a refused credential asks the user to sign in again; a 500 or
+          // a timeout is transient and a re-sign-in would change nothing.
+          if (isCredentialRejected(checkin.reason)) state.signInRequired = true
+        }
         return state
       },
       claimCheckinOf: async (accountId: string) => {
@@ -2011,8 +2023,16 @@ export function apply(ctx: Context, config: Config): void {
             // Shared with the first-paint read below: a measurement is worth the
             // same whether somebody watched it happen or found it here.
             checkinStateCache[stored][target.accountId] = { state: measured, atMs: nowMs }
-          } catch {
-            // An unreadable row simply carries no check-in figure.
+          } catch (error: unknown) {
+            // The stale measurement is DROPPED, not kept: the cache is what the
+            // fast first paint reads, and a cached 已签到 for an account the
+            // upstream now refuses is a lie the card would repeat on every
+            // reload.
+            delete checkinStateCache[stored][target.accountId]
+            // And the failure is recorded ON the row, so the card can say why
+            // there is no figure — and say so per account: one dead credential
+            // must not blank the column for the others.
+            state[target.accountId] = { error: safeMessage(error), signInRequired: isCredentialRejected(error) }
           }
         }
         return state

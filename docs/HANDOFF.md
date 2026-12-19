@@ -2,6 +2,7 @@
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
 > 当前已发布版本 **4.20.2**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.3）。4.20.0 / 4.20.1 / 4.20.2 三个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
+> **工作副本现在在 4.20.3（未发布）**：改了「删除确认气泡」与「签到那一列说真话」两件事，版本号已 bump、CHANGELOG 已写，**但还没提交、没打 tag、没建 Release**——发布清单见 §7.2.1。
 > **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
@@ -29,9 +30,9 @@
 
 ## 1. 当前状态
 
-当前工作副本的版本号是 **4.20.2**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本也是 4.20.2**。插件只服务**国内版（CN）**。
+当前工作副本的版本号是 **4.20.3**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本仍是 4.20.2**。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。**
+发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。4.20.3 在工作副本里，尚未提交/打 tag/建 Release（见 §1.2 与 §7.2.1）。**
 
 **4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。
 
@@ -69,7 +70,11 @@ DSH PiAiAdapter
 
 **文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
 
-### 1.2 工作副本里有未发布的改动（4.20.2 之后）
+### 1.2 工作副本里有未发布的改动（4.20.3，待发）
+
+这一版做了**两件事**：① 账号池的「删除」改成先问一句；② 签到那一列不再说假话。
+
+#### 1.2.1 账号池的「删除」不再一点就删：先弹一个确认气泡
 
 **做了什么。** 账号池每一行的「删除」不再一点就删：按钮只**弹出一个确认气泡**，删除在气泡里再点一次「删除」才发生。删一个账号会同时抹掉插件自己那份凭据、把账号从 Trae 桌面端登出、去掉池成员与草稿选择——在一列长得差不多的按钮里点错一次就没了，所以「问一句」比「再点一次」便宜。
 
@@ -85,7 +90,36 @@ DSH PiAiAdapter
 
 **验证。** `pnpm run check` exit 0（132 文件 / 1702 例全过，typecheck 与 build 绿）；`pnpm run verify:privacy` 17 checks 全 OK、无 skip。两个关键用例都**先红后绿**：回退修复后，`the bubble does not open by itself when the armed row changes kind` 报出 `role="dialog"` 还在；`the bubble follows the button when the row moves` 报出气泡停在 `191px`、没跟到 `291px`。
 
-**还没做。** 版本号没动（仍是 4.20.2），CHANGELOG 没写新段，README 双语没动——发版时按 `RELEASING.md` 的八步走，发成 4.20.3。界面上还看不到：改了 `src/` 要重跑 `pnpm run build` 并重启 DSH（见 §6 的注意事项）。
+#### 1.2.2 签到那一列开始说真话：凭据被上游拒绝时不再显示「已签到」
+
+**症状。** 账号池里一个账号的凭据已经过期（上游 401），签到那一列却还写着「已签到」；旁边的签到按钮是灰的，点不动，也从不说为什么。**账号名册那一行更糟**：凭据已死时它显示「本设备今日已用」——一句完全无关的话。
+
+**原因。** 两层叠在一起。
+
+第一层在服务端：`checkinState()` 的 `catch {}` 是空的——读取失败时它既不删缓存也不记原因，这一行的测量就留成「没有」。而快速首屏读的是**上一次**的缓存：那次读成功了，于是「已签到」被缓存下来，被拒的凭据从此一直显示着那句旧话。第二层在客户端：`checkedInToday` 缺失时，旧代码把缺省当成 `false` 渲染出来——**一个没测到的数被渲染成了一个确定的结论**；名册那一格则把「不可领取」一律说成「本设备今日已用」。
+
+**怎么修的。**
+
+- `src/failure.ts` 新增 `isCredentialRejected()`：上游 401/403 算「凭据被拒」；本机那句 `access token expired / refresh token is invalid / sign in again` 也算——刷新令牌没了时上游根本不会被问，但结论一样是「得重新登录」。**5xx 与网络故障不算**：那是一次抖动，让用户去登录只会白跑一趟。
+- `src/web-status.ts`：`TraePoolCheckinState.checkedIn` 改成可选——「没测到」与「没签到」从此是两回事；`safeMessage` 导出给 Host 用（脱敏规则只有一份）。
+- `src/index.ts`：`checkinState()` 读失败时**删掉那一行的缓存**（缓存正是那句谎话的来源），并把原因记在这一行上；一个坏凭据只脏它自己那一行，**不清空整列**。`accountStateOf()` 同理记 `checkinError` / `signInRequired`。
+- `src/status-paths.ts`：池行与单账号状态各加 `checkinError`（读失败的原因）与 `signInRequired`（凭据被拒）。
+- 客户端：池行在凭据被拒时显示「需重新登录」、读失败时显示「读取失败」（悬停看原因），两种情况都不给签到按钮——那个按钮点了也只会被上游拒；**账号名册那一行**同样不再渲染一个没测到的结论，而是说「需重新登录」或「读取失败」。
+
+**验证。** 两个新 spec 全部**先红后绿**：`tests/checkin-credential-rejected.spec.ts`（7 例）红在 `isCredentialRejected is not a function` 与 `expected undefined to be true (row?.signInRequired)`；`tests/card-checkin-signin-required.spec.tsx`（8 例）红在找不到「需重新登录」/「读取失败」、以及那个点不动的按钮还在、名册那格仍写着「本设备今日已用」。
+
+**门禁（本轮实际跑过的命令，不是推断）。**
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm run typecheck` | exit 0（server + client 两份 tsconfig） |
+| `pnpm test` | 134 文件 / 1717 例全过 |
+| `pnpm exec tsdown --out-dir <临时目录>` | exit 0，四个产物（cli.js / client.js / index.js / index.d.ts）齐全，随后临时目录已删 |
+| `pnpm run verify:privacy` | 17 checks 全过、无 skip（OCR 行 OK） |
+
+**为什么没跑合并命令 `pnpm run check`。** 它包含 `build`，而 `tsdown.config.ts` 的第一个 entry 带 `clean: true`——build 会清空并重写工作区的 `lib/`。DSH NEXT 正在跑、插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程，见 §6）。所以构建验证改到临时目录做，**工作区的 `lib/` 一个字节没动**。`pnpm run check` 的 typecheck 与 test 两段分别跑过且全绿。
+
+**还没做。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 已写 `## 4.20.3 (2026-12-19)` 段，README 双语没动（本次没有安装方式变化）。**还没提交、没打 tag、没建 Release**——发版按 `RELEASING.md` 的八步走，清单见 §7.2.1。界面上还看不到：改了 `src/` 要重跑 `pnpm run build` 并重启 DSH（见 §6 的注意事项）。
 
 ## 2. 4.20.1 做了三件事（本版）
 
@@ -320,7 +354,8 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 - 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。4.20.1 改了卡片 UI（撤掉页签行、开关搬进「能力」栏），不重新 build + 重启就看不到新界面。
 - 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
-- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。因此本轮**没有在工作区重建 `lib/`**（工作区的 `lib/` 仍是 4.20.1 的产物）——重建会让宿主重新 import 客户端 bundle，2026-10-24 曾连崩三次渲染进程。要在界面上看到 4.20.2，需维护者确认可以重启后再 `pnpm run build` + 重启 DSH。
+- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。因此本轮**没有在工作区重建 `lib/`**（工作区的 `lib/` 仍是 4.20.1 的产物）——重建会让宿主重新 import 客户端 bundle，2026-10-24 曾连崩三次渲染进程。要在界面上看到 4.20.3，需维护者确认可以重启后再 `pnpm run build` + 重启 DSH。（4.20.3 的构建验证改在临时目录做：`pnpm exec tsdown --out-dir <临时目录>`，exit 0，四个产物齐全，随后临时目录已删。）
+- **本机还有第二个 Trae 插件会签同一个账号**：`dsh-connect-trae-models`（第三方插件，装在 `~/.dsh/profiles/desktop/node_modules/dsh-connect-trae-models/`）也有自己的自动签到调度，它的账号池里**包含与本插件同一个上游账号**。两个插件各签各的调度，后跑的那个必然看到「今日已签到 / 设备名额已被占用」——**这不是本插件的 bug**。本轮已在 `~/.dsh/profiles/desktop/cordis.patch.yml` 里把它的 `automation.enabled` 改成 `false`（该字段只管它的**自动**签到调度，手动触发入口不受影响）。要恢复它，把那两行改回 `true`。
 
 ## 7. 下一步
 
@@ -350,6 +385,23 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 > **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`（`node scripts/verify-release.mjs --skip-npm`）。本机 `npm whoami` 是 E401（未登录），对本流程无影响。
 
+### 7.2.1 4.20.3 的发布清单（下一步，未执行）
+
+两件事进同一个版本：**① 删除确认气泡**（§1.2.1）、**② 签到那一列说真话**（§1.2.2）。《RELEASING.md》的八步在这里对应下面这串。**当前状态：①的前半段已做，④之后全部未做。**
+
+- ⬜ **一次独立审查**（AGENTS.md 第二节第 2 条硬要求）：发版前要有一次独立审查确认本次 diff 里没有私货，且 `npm pack --dry-run` 的清单里没有 `tests/`、`scripts/verify-release.mjs`（`scripts/verify-windows.mjs` 是有意随包的）。**本轮两件事各自做过对抗式审查**（删除气泡揪出三个真问题、签到两个 spec 先红后绿），**但整份 diff 的私货审查还没做**。
+- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm test` 134 文件 / 1717 例全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行必须是 OK）；构建验证走临时目录（`pnpm exec tsdown --out-dir <临时目录>`）exit 0，**工作区 `lib/` 没动**（理由见 §6）。**打 tag 之前要在发版提交上再跑一遍这一串。**
+- ✅ **② 改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.3**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。
+- ✅ **③ CHANGELOG 定稿日期**：`## 4.20.3 (2026-12-19)` 段已写好，日期要在打 tag 之前就是实际发布日期。
+- ⬜ **④ 一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + HANDOFF 合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.3`——只推 `origin`（`upstream` 是只读的，push 会被拒）。**tag 一旦推送就不得移动。**
+- ⬜ **⑤ 打 `.tgz` 附件**：从 **LF 干净树**（`git -c core.autocrlf=false archive --format=zip -o <src>.zip v<v>` 展开）里 `pnpm run build` + `npm pack`，产出 `dsh-trae-connect-4.20.3.tgz`（18 个文件：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。做法与字节一致性的核验见 §5.4。
+- ⬜ **⑥ 建 GitHub Release `v4.20.3`**：tag 先推、Release 后建；正文用 `CHANGELOG.md` 的 4.20.3 段，draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**。本机**没有 `gh` CLI**，走 GitHub API。
+- ⬜ **⑦ 验证附件**：下载线上那个 `.tgz`，与本地包比 sha256；再把包内随包文件与 `git cat-file blob v4.20.3:<path>` 逐字节比、`lib/` 与同源重建逐字节比。
+- ⬜ **⑧ 发布核验**：`node scripts/verify-release.mjs --skip-npm`。
+- ⬜ **⑨ 验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。
+
+> **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`。
+
 ### 7.3 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
 
 - ① 重启 DSH Desktop（会中断当前运行中的应用）。
@@ -357,6 +409,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - ③ 用 `trae / DeepSeek-V4-Flash` 完成一次短对话（消耗 Trae 额度）。
 - ④ 验证请求取消、认证过期与错误显示。
 - ⑤ 网页登录在真实浏览器里跑通一次（授权 → 回调 → 写凭据 → 模型可对话），并单独验一次"所有回调端口被拒 → MANUAL 粘贴"分支。
+- ⑥ **（4.20.3 新增）** 账号池里挑一个凭据已失效的账号，确认签到那一列显示「需重新登录」或「读取失败」，**不是**「已签到」；账号名册那一行同样。再点一次「删除」，确认先弹确认气泡、且行在名册里换了身份（成员行 → 幽灵行）时气泡不会自己弹出来。
 
 ## 8. 已知限制
 

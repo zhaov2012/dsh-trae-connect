@@ -80,6 +80,23 @@ export interface TraeRowClaim {
   /** False once the click can do nothing more: render the outcome, not a button. */
   claimable: boolean
   settled: 'claimed' | 'device' | undefined
+  /**
+   * The credential behind this row was REFUSED upstream (the stored token is
+   * gone): the user has to sign in again, and a claim that could only be
+   * refused must not be offered.
+   *
+   * It outranks every outcome — an outcome the row never measured is a lie,
+   * and this cell used to render one.
+   */
+  signInRequired?: boolean | undefined
+  /**
+   * The check-in READ failed, and this is why.
+   *
+   * Absent means the read answered. When it is present the row has no figure
+   * at all — but the credential may still be fine, so this is not a verdict on
+   * it.
+   */
+  readFailedReason?: string | undefined
 }
 
 export interface TraeAccountPanelProps {
@@ -235,6 +252,26 @@ function ClaimCell({ claim, onClaim, t }: {
   onClaim: () => void
   t: TraeAccountPanelProps['t']
 }): ReactElement {
+  // Two failures outrank every outcome, because an outcome nobody measured is
+  // a LIE and this cell used to render one:
+  //  - the credential was refused upstream — the only thing the user can do
+  //    about it is sign in again;
+  //  - the read failed — there is no figure, and the control it used to offer
+  //    was already disabled, so saying WHY is strictly more useful.
+  if (claim.signInRequired === true) {
+    return (
+      <span className="dsm-trae-account-checkin-state">
+        {t('row.checkinSignInRequired')}
+      </span>
+    )
+  }
+  if (claim.readFailedReason !== undefined) {
+    return (
+      <span className="dsm-trae-account-checkin-state" title={claim.readFailedReason}>
+        {t('row.poolCheckinUnavailable')}
+      </span>
+    )
+  }
   // Nothing left to do: a disabled "already claimed" button restates the status
   // line above it, in grey, forever. Say what happened in the cell instead.
   if (!claim.claimable) {

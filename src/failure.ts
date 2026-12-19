@@ -65,3 +65,39 @@ export function httpFailureOf(error: unknown): TraeHttpFailure {
   }
   return { status: 500 }
 }
+
+/**
+ * The store's own wording for "this credential is dead and only a new sign-in
+ * can fix it".
+ *
+ * `resolveCredentialOf()` swallows a failed refresh and hands back the stale
+ * credential, so a dead credential always reaches the upstream — but when the
+ * refresh token itself is gone, the store says so in words instead of asking
+ * the upstream at all ("access token expired … sign in again").
+ */
+const CREDENTIAL_REJECTED_PATTERN = /access token expired|refresh token is invalid|sign in again/i
+
+/**
+ * Whether a failure means the CREDENTIAL was refused, as opposed to the
+ * request simply failing.
+ *
+ * Two shapes count, and both are needed:
+ *
+ *  - the upstream's verdict — a 401/403 from Trae says the credential itself
+ *    was refused (`src/usage.ts` raises `TraeHttpError` on every non-OK
+ *    answer), and it is the only verdict the upstream can give;
+ *  - the store's own verdict — the wording above, raised when the refresh
+ *    token is gone and the upstream was never asked, so a rejected credential
+ *    that never leaves the machine is still recognised as one.
+ *
+ * A 5xx or a network failure is deliberately NOT one of them: those are
+ * transient, and telling the user to sign in again would send them to a login
+ * that changes nothing. The upstream's HTTP messages are a fixed format
+ * ("Trae usage endpoint … returned HTTP 500"), so they never read as the
+ * store's wording — the two verdicts cannot be confused.
+ */
+export function isCredentialRejected(error: unknown): boolean {
+  if (error instanceof TraeHttpError && (error.status === 401 || error.status === 403)) return true
+  if (error instanceof Error && CREDENTIAL_REJECTED_PATTERN.test(error.message)) return true
+  return false
+}

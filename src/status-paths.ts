@@ -282,6 +282,23 @@ export interface TraeWebPoolAccount {
    * case the check-in card already documents: this device has no claim left.
    */
   deviceCheckedIn?: boolean
+  /**
+   * The check-in read failed, and this is why the row has no figure.
+   *
+   * ABSENT means the read answered. Together with an absent `checkedInToday`
+   * it is what lets the card say 读取失败 instead of 未签到 — a claim about the
+   * day that nobody measured.
+   */
+  checkinError?: string
+  /**
+   * The credential behind this row was rejected upstream, so the user must
+   * sign in again before anything can be claimed for this account.
+   *
+   * Distinct from `tokenExpired` (which only says the STORED token looked
+   * stale): this is the upstream's own refusal, so a re-sign-in is the fix and
+   * no retry will do.
+   */
+  signInRequired?: boolean
 }
 
 /**
@@ -940,6 +957,22 @@ export interface TraeWebAccountState {
   credits?: TraeWebCredits
   /** ai: this account's subscription / trial status (absent for CN rows). */
   payStatus?: TraeWebPayStatus
+  /**
+   * The check-in read failed, and this is why the row has no figure.
+   *
+   * Present instead of an absent `checkin`, so the card can say 读取失败 rather
+   * than 未签到 — the two are different claims about the day.
+   */
+  checkinError?: string
+  /**
+   * The credential behind this account was rejected upstream, so the user must
+   * sign in again before anything can be claimed for it.
+   *
+   * Only set when the upstream itself refused the credential (401/403) or the
+   * store had no valid refresh token left; a transient failure is reported
+   * through `checkinError` alone.
+   */
+  signInRequired?: boolean
 }
 
 export interface TraeWebCreditAlternative {

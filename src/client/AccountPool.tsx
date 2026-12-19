@@ -1283,6 +1283,19 @@ function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabl
   const excluded = account.excludedBy
   const checkin = account.checkedInToday
   const device = account.deviceCheckedIn
+  /**
+   * The Host's verdict on this row, for the two ways a check-in read can fail.
+   *
+   * `signInRequired` means the credential was REJECTED upstream (the stored
+   * token expired): the user must sign in again, and nothing can be claimed
+   * until they do. `checkinError` means the READ failed for some other reason:
+   * there is no figure for this row, but the credential may still be fine.
+   *
+   * Both outrank the cached measurement, because the cached figure is what made
+   * a dead account claim 「已签到」 for a day it never claimed.
+   */
+  const signInRequired = account.signInRequired === true
+  const checkinError = account.checkinError
   const testRow = rows[account.accountId]
   /**
    * Whether the probe column already explains WHY this row is excluded.
@@ -1386,16 +1399,26 @@ function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabl
 
       {/* Check-in column (only when the panel supports it). */}
       {showCheckin ? <div className="dsm-trae-pool-checkin">
-        <span className={`dsm-trae-pool-checkin-state dsm-trae-pool-checkin-${checkin === undefined ? 'unknown' : checkin ? 'ok' : device === true || deviceClaimed ? 'device' : 'no'}`}>
-          {checkin === undefined
-            ? t('row.poolCheckinUnknown')
-            : checkin ? t('row.poolCheckedIn')
-              : device === true || deviceClaimed ? t('row.poolDeviceUsed') : t('row.poolNotCheckedIn')}
+        <span
+          className={`dsm-trae-pool-checkin-state dsm-trae-pool-checkin-${signInRequired ? 'signin' : checkinError !== undefined ? 'unknown' : checkin === undefined ? 'unknown' : checkin ? 'ok' : device === true || deviceClaimed ? 'device' : 'no'}`}
+          title={!signInRequired && checkinError !== undefined ? checkinError : undefined}
+        >
+          {signInRequired
+            ? t('row.checkinSignInRequired')
+            : checkinError !== undefined
+              ? t('row.poolCheckinUnavailable')
+              : checkin === undefined
+                ? t('row.poolCheckinUnknown')
+                : checkin ? t('row.poolCheckedIn')
+                  : device === true || deviceClaimed ? t('row.poolDeviceUsed') : t('row.poolNotCheckedIn')}
         </span>
         {/* Only an ACTION belongs here. Once this account is claimed — or this
             machine already spent the day's check-in — a greyed "already
             claimed" button is a dead control repeating the line above it. */}
-        {claim === undefined || onClaim === undefined || claim.claimable === false
+        {/* A rejected credential is a dead control too, and a worse one: the
+            click would be refused upstream. The row says 「需重新登录」 instead,
+            which is the only thing the user can actually do about it. */}
+        {claim === undefined || onClaim === undefined || claim.claimable === false || signInRequired
           ? null
           : <button
               type="button"

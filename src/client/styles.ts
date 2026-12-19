@@ -825,6 +825,10 @@ export const TRAE_CARD_CSS = `
    says so without dressing either one up as an error. */
 .dsm-trae-pool-checkin-unknown{color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 .dsm-trae-pool-checkin-device{color:var(--dsw-alias-label-tertiary,#9aa0a8)}
+/* "Sign in again" is the third kind of fact: the credential was rejected, so
+   the row is waiting on the user rather than on Trae. Muted like the other
+   two — the row states what happened, it does not blame the account. */
+.dsm-trae-pool-checkin-signin{color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 /* The advisory lines share one shape (a quiet bordered box): each is a fact the
    user may need to act on, none of them is an error, and five different
    rectangles in one section would read as five different severities. */

@@ -258,10 +258,20 @@ export interface TraePoolDeps {
 
 /** One row's cached check-in facts; see {@link TraePoolDeps.checkinState}. */
 export interface TraePoolCheckinState {
-  checkedIn: boolean
+  /**
+   * Whether the account is checked in today.
+   *
+   * ABSENT means the read did not answer — not "not checked in". The card must
+   * say so (读取失败) rather than render a definite figure it never measured.
+   */
+  checkedIn?: boolean
   deviceCheckedIn?: boolean
   /** Whether this account is offered the reward at all; false renders `disabled`. */
   enabled?: boolean
+  /** The read failed; this is why the row has no figure. */
+  error?: string
+  /** The credential behind this row was rejected — the user must sign in again. */
+  signInRequired?: boolean
 }
 
 /**
@@ -278,8 +288,14 @@ export interface TraePoolCheckinState {
  */
 export type TraeStatusDetail = 'full' | 'fast'
 
-/** Redact token-like content before it crosses to the browser. */
-function safeMessage(error: unknown): string {
+/**
+ * Redact token-like content before it crosses to the browser.
+ *
+ * Exported because the Host records its own failures (`index.ts`) and must not
+ * ship a raw upstream message to the card: one redactor, one behaviour, rather
+ * than two copies that drift apart.
+ */
+export function safeMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error))
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gu, '[redacted token]')
     .replace(/(\b(?:code|token|refresh_token|access_token)=)[^&\s]+/giu, '$1[redacted]')
@@ -1129,9 +1145,16 @@ export async function traeWebPool(
       current: currentAccountId !== undefined && currentAccountId === row.account.id,
       member: row.member,
       reachable: reachableIds.has(row.account.id),
+      // A check-in that could not be READ carries no figure at all: the card
+      // says 读取失败 instead of the definite 未签到 it would otherwise render
+      // from an absent `false`. The reason rides along so the row can explain
+      // itself, and `signInRequired` tells the card that only a new sign-in
+      // can fix this one.
       ...checkin === undefined ? {} : {
-        checkedInToday: checkin.checkedIn,
+        ...checkin.checkedIn === undefined ? {} : { checkedInToday: checkin.checkedIn },
         ...checkin.deviceCheckedIn === undefined ? {} : { deviceCheckedIn: checkin.deviceCheckedIn },
+        ...checkin.error === undefined ? {} : { checkinError: checkin.error },
+        ...checkin.signInRequired === true ? { signInRequired: true } : {},
       },
     }
   })
