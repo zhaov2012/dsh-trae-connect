@@ -221,6 +221,19 @@ function poolRow(name: string): HTMLElement {
   return within(poolSection()).getByText(name).closest('.dsm-trae-pool-row') as HTMLElement
 }
 
+/**
+ * The row's Delete, through its confirmation.
+ *
+ * Delete erases the plugin's credential copy AND signs the account out of the
+ * Trae app, so the button only arms a bubble and the delete happens when the
+ * user confirms inside it. A test that wants the delete to happen clicks
+ * twice; this helper does both steps.
+ */
+function clickDelete(name: string): void {
+  fireEvent.click(within(poolRow(name)).getByRole('button', { name: /row\.poolRowDeleteAria|row\.poolGhostDeleteAria/ }))
+  fireEvent.click(screen.getByRole('button', { name: /row\.poolDeleteConfirmOkAria/ }))
+}
+
 /** The checkbox in a member row, by its accessible name. */
 function memberCheckbox(name: string): HTMLInputElement {
   return within(poolRow(name)).getByRole('checkbox') as HTMLInputElement
@@ -734,7 +747,7 @@ describe('the destructive delete action', () => {
       return new Response(JSON.stringify({ accountId: 'acc-a', deleted: true, stillSignedIn: false }), { status: 200 })
     }))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => { expect(calls.length).toBe(1) })
     const written = calls[0]!.value as { cn?: { pool?: { enabled?: boolean; memberAccountIds?: string[] } } }
@@ -764,7 +777,7 @@ describe('the destructive delete action', () => {
     const pending = new Promise<Response>(resolve => { settle = resolve })
     vi.stubGlobal('fetch', vi.fn(() => pending))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     const inflight = within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }) as HTMLButtonElement
     expect(inflight.textContent).toBe('row.poolRowDeleting')
@@ -792,7 +805,7 @@ describe('the destructive delete action', () => {
         accountId: 'acc-a', deleted: false, stillSignedIn: true, hadCopy: true, blockedApps: ['cn'], signedOutApps: [],
       }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => {
       expect(screen.getByText('row.poolRowDeleteAppRunning:{"accountName":"AccA","apps":"row.editionCn"}')).toBeTruthy()
@@ -823,7 +836,7 @@ describe('the destructive delete action', () => {
     fireEvent.click(enableSwitch)
     expect((within(poolSection()).getByRole('checkbox', { name: 'row.poolEnabled' }) as HTMLInputElement).checked).toBe(false)
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => { expect(calls.length).toBe(1) })
     const written = calls[0]!.value as { cn?: { pool?: { enabled?: boolean; memberAccountIds?: string[] } } }
@@ -844,7 +857,7 @@ describe('the destructive delete action', () => {
     }))
 
     expect(within(poolSection()).getByText('GhostOne')).toBeTruthy()
-    fireEvent.click(within(poolRow('GhostOne')).getByRole('button', { name: /row\.poolGhostDeleteAria/ }))
+    clickDelete('GhostOne')
 
     await waitFor(() => { expect(calls.length).toBe(1) })
     const written = calls[0]!.value as { cn?: { pool?: { memberAccountIds?: string[] } } }
@@ -867,7 +880,7 @@ describe('the destructive delete action', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ accountId: 'acc-c', deleted: true, stillSignedIn: false }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccC')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccC')
 
     await waitFor(() => {
       expect(screen.getByText('row.poolRowDeleted:{"accountName":"AccC"}')).toBeTruthy()
@@ -886,7 +899,7 @@ describe('the destructive delete action', () => {
       return true
     }
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => { expect(screen.getByText('row.poolLogSaveFailed')).toBeTruthy() })
     expect(screen.queryByText('row.poolRowDeleted:{"accountName":"AccA"}')).toBeNull()
@@ -906,7 +919,7 @@ describe('the destructive delete action', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ accountId: 'acc-a', deleted: true, stillSignedIn: true, hadCopy: false }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => {
       expect(screen.getByText('row.poolDeleteNoCopy:{"accountName":"AccA"}')).toBeTruthy()
@@ -926,7 +939,7 @@ describe('the destructive delete action', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ accountId: 'acc-a', deleted: true, stillSignedIn: true }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => {
       expect(screen.getByText('row.poolDeleteStillSigned:{"accountName":"AccA"}')).toBeTruthy()
@@ -950,7 +963,7 @@ describe('the destructive delete action', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ accountId: 'acc-a', deleted: false, stillSignedIn: true }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => {
       expect(screen.getByText('row.accountDeleteRemovedButStillSignedIn:{"accountName":"AccA"}')).toBeTruthy()
@@ -973,7 +986,7 @@ describe('the destructive delete action', () => {
         accountId: 'acc-a', deleted: false, stillSignedIn: true, hadCopy: true, blockedApps: [], signedOutApps: [],
       }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     // The membership was rewritten, so the account cannot come back as a ghost.
     await waitFor(() => { expect(calls.length).toBe(1) })
@@ -997,7 +1010,7 @@ describe('the destructive delete action', () => {
         accountId: 'acc-a', deleted: true, stillSignedIn: false, hadCopy: true, blockedApps: [], signedOutApps: [],
       }), { status: 200 })))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => { expect(refreshed).toHaveBeenCalled() })
     expect(screen.queryByText(/accountDeleteRemovedButStillSignedIn/)).toBeNull()
@@ -1012,12 +1025,254 @@ describe('the destructive delete action', () => {
     renderPool(basePool({ deleteSupported: true }), scope, MODELS, { onRefresh: refreshed })
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down') }))
 
-    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    clickDelete('AccA')
 
     await waitFor(() => {
       expect(screen.getByText('row.poolRowDeleteError:{"accountName":"AccA","message":"network down"}')).toBeTruthy()
     })
     expect(refreshed).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The delete asks before it acts.
+ *
+ * Deleting an account erases this plugin's credential copy AND signs it out of
+ * the Trae desktop app, and the account's pool membership, its draft selection
+ * and the serving binding go with it. One click on one button in a column of
+ * similar buttons is one mis-click away from losing a working account, so the
+ * button only ARMS a bubble and the delete happens when the user confirms
+ * inside it. Every way out of the bubble — cancel, Escape, a press outside —
+ * must leave the account exactly where it was.
+ */
+describe('the delete asks before it acts', () => {
+  it('the first click only arms the bubble — nothing is deleted', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+
+    // Nothing was asked of the Host.
+    expect(fetchMock).not.toHaveBeenCalled()
+    // The bubble asks, and it names the account it is about.
+    expect(screen.getByText('row.poolDeleteConfirmQuestion:{"accountName":"AccA"}')).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    // The trigger says it is open, so the state is not only in the bubble.
+    const trigger = within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
+  })
+
+  it('cancelling closes the bubble and deletes nothing', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'row.poolDeleteConfirmCancel' }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // The account is still there, with its membership untouched.
+    expect(within(poolSection()).getByText('AccA')).toBeTruthy()
+  })
+
+  it('Escape closes the bubble and deletes nothing', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    // `fireEvent` (not a raw `dispatchEvent`) so React flushes the close the way
+    // it does for a real key press, instead of scheduling it for later.
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a press outside closes the bubble and deletes nothing', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    fireEvent.pointerDown(document.body)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('confirming in the bubble is what deletes', async () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      expect(String(input)).toBe(withTraePoolAccount('cn', 'delete', 'acc-a'))
+      return new Response(JSON.stringify({ accountId: 'acc-a', deleted: true, stillSignedIn: false }), { status: 200 })
+    }))
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /row\.poolDeleteConfirmOkAria/ }))
+
+    await waitFor(() => { expect(screen.getByText('row.poolRowDeleted:{"accountName":"AccA"}')).toBeTruthy() })
+    // The bubble is gone once the delete ran.
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('the ghost row asks too', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(ghostPool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('GhostOne')).getByRole('button', { name: /row\.poolGhostDeleteAria/ }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByText('row.poolDeleteConfirmQuestion:{"accountName":"GhostOne"}')).toBeTruthy()
+  })
+
+  it('only one row is asked at a time', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    fireEvent.click(within(poolRow('AccB')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+
+    // The second question replaced the first: two open bubbles would leave the
+    // user with two ways to delete and no idea which one was live.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByText('row.poolDeleteConfirmQuestion:{"accountName":"AccB"}')).toBeTruthy()
+    expect(screen.queryByText('row.poolDeleteConfirmQuestion:{"accountName":"AccA"}')).toBeNull()
+  })
+
+  it('clicking the button again withdraws the question', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    const trigger = within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ })
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+
+    // The same button again: the question is withdrawn, not answered. This is
+    // the one way out the shared hook cannot provide — the trigger IS the
+    // hook's root, so an outside-press there is "inside" and never closes it.
+    fireEvent.click(trigger)
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(within(poolSection()).getByText('AccA')).toBeTruthy()
+  })
+
+  it('the card starting another action closes the bubble', async () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+
+    // Another action takes the card over — the row's own Test.
+    await act(async () => {
+      fireEvent.click(within(poolRow('AccB')).getByRole('button', { name: 'row.poolRowTest' }))
+    })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(poolSection()).getByText('AccA')).toBeTruthy()
+  })
+
+  it('the focus goes into the bubble and comes back to the button', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    vi.stubGlobal('fetch', vi.fn())
+    renderPool(basePool({ deleteSupported: true }), scope)
+
+    const trigger = within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ })
+    fireEvent.click(trigger)
+
+    // The focus is INSIDE the question, not back on the row behind it.
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+
+    // Escape closes it — and the focus goes back to the button that opened it
+    // instead of being dropped at the top of the document.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('the bubble does not open by itself when the armed row changes kind', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    vi.stubGlobal('fetch', vi.fn())
+    // The roster is polled: an account can leave the pool and stay in the
+    // membership list, which turns its row into a GHOST row — same account
+    // id, different row.
+    function Harness(): ReactElement {
+      const [pool, setPool] = React.useState(() => basePool({ deleteSupported: true }))
+      return <>
+        <AccountPool panel="cn" pool={pool} models={MODELS} t={t} settingsScope={scope as never} />
+        <button type="button" onClick={() => {
+          setPool({
+            ...basePool({ deleteSupported: true }),
+            accounts: basePool({}).accounts.filter(account => account.accountId !== 'acc-a'),
+          })
+        }}>roster</button>
+      </>
+    }
+    render(<Harness />)
+
+    fireEvent.click(within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ }))
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+
+    // The account leaves the roster but stays in the membership list.
+    fireEvent.click(screen.getByRole('button', { name: 'roster' }))
+
+    // The armed state must not migrate onto the new row: a question nobody
+    // asked must not pop up by itself (and take the focus with it).
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // The account is still there, as a ghost row.
+    expect(poolRow('acc-a')).toBeTruthy()
+  })
+
+  it('the bubble follows the button when the row moves', async () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'acc-b'] }))
+    vi.stubGlobal('fetch', vi.fn())
+    // jsdom has no layout, so the button measures 0×0 and the watch that keeps
+    // the bubble on its button would never even start. Give the button a box
+    // and drive the frames by hand.
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
+      frames.push(callback)
+      return frames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', (): void => {})
+    try {
+      renderPool(basePool({ deleteSupported: true }), scope)
+      const trigger = within(poolRow('AccA')).getByRole('button', { name: /row\.poolRowDeleteAria/ })
+      let box = { left: 100, top: 200, right: 160, bottom: 220, width: 60, height: 20, x: 100, y: 200, toJSON: () => ({}) }
+      vi.spyOn(trigger, 'getBoundingClientRect').mockImplementation(() => box as DOMRect)
+
+      fireEvent.click(trigger)
+      const bubble = screen.getByRole('dialog')
+      // The bubble hangs above the button's right edge (the bubble has no
+      // measured size in jsdom, so only the anchor's box is in the geometry).
+      expect(bubble.style.left).toBe('160px')
+      expect(bubble.style.top).toBe('191px')
+
+      // The row above is removed: the button moves down. The bubble is
+      // fixed-positioned, so it has to be placed again — otherwise it hangs
+      // over a DIFFERENT row while still naming this account.
+      box = { ...box, top: 300, bottom: 320, y: 300 }
+      await act(async () => { frames[frames.length - 1]?.(0) })
+      expect(screen.getByRole('dialog').style.top).toBe('291px')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

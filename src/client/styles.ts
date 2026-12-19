@@ -652,6 +652,52 @@ export const TRAE_CARD_CSS = `
    colour idle), so the row shows two distinct actions instead of two greys. */
 .dsm-trae-pool-delete{color:var(--dsw-alias-state-error-primary,#d92d20)}
 .dsm-trae-pool-delete:hover:not(:disabled){background:rgba(217,45,32,.08)}
+/* The confirmation bubble (the second step of Delete). It is portaled to
+   document.body and fixed-positioned, so the card's own overflow cannot clip
+   it; it hangs off the row's action column at the card's right edge, aligned
+   to that column's end, with the arrow pointing back at the button that
+   armed it. */
+.dsm-trae-pool-delete-wrap{display:inline-flex}
+.dsm-trae-pool-confirm{
+  position:fixed;z-index:1200;box-sizing:border-box;
+  display:flex;align-items:center;gap:8px;
+  max-width:min(360px,calc(100vw - 24px));
+  padding:8px 10px;border-radius:14px;
+  border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.28));
+  background:var(--dsw-alias-bg-layer-3,#2a2c33);
+  box-shadow:var(--dsw-elevation-prominent,0 8px 32px rgba(0,0,0,.22));
+  font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#c6c9d0);
+  animation:dsm-trae-pool-confirm-in .18s cubic-bezier(.2,.8,.25,1);
+}
+@keyframes dsm-trae-pool-confirm-in{
+  from{opacity:0;transform:translateY(4px) scale(.96)}
+  to{opacity:1;transform:none}
+}
+.dsm-trae-pool-confirm:focus{outline:none}
+.dsm-trae-pool-confirm-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-trae-pool-confirm-cancel{
+  flex:none;padding:3px 10px;border-radius:8px;cursor:pointer;
+  border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.28));
+  background:transparent;color:var(--dsw-alias-label-secondary,#c6c9d0);
+  font-size:12px;line-height:18px;
+}
+.dsm-trae-pool-confirm-cancel:hover{background:rgba(127,127,127,.12)}
+.dsm-trae-pool-confirm-ok{
+  flex:none;padding:3px 12px;border-radius:8px;cursor:pointer;
+  border:1px solid var(--dsw-alias-state-error-primary,#d92d20);
+  background:var(--dsw-alias-state-error-primary,#d92d20);
+  color:#fff;font-size:12px;line-height:18px;font-weight:500;
+}
+.dsm-trae-pool-confirm-ok:hover{filter:brightness(1.08)}
+/* The arrow: a square turned 45°, hanging off the bubble's bottom edge and
+   pointing down at the button (the bubble sits ABOVE the button). */
+.dsm-trae-pool-confirm-arrow{
+  position:absolute;bottom:-5px;left:50%;margin-left:-4.5px;
+  width:9px;height:9px;transform:rotate(45deg);
+  border-right:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.28));
+  border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.28));
+  background:var(--dsw-alias-bg-layer-3,#2a2c33);
+}
 .dsm-trae-pool-delete-hint{margin:0;padding:8px var(--dsm-trae-pool-pad-x);border:1px solid var(--dsw-alias-state-error-primary,#d92d20);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#c6c9d0);background:var(--dsw-alias-bg-layer-3,#2a2c33)}
 .dsm-trae-pool-busy{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 .dsm-trae-pool-action-note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#9aa0a8)}

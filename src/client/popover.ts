@@ -61,8 +61,16 @@ export function overlayTopMargin(min: number): number {
   return Math.max(min, (root.hasAttribute('data-fullscreen') ? 0 : clearance) + 20)
 }
 
-/** Keep a `position: fixed` floating element anchored to a trigger. */
-export function useAnchoredPosition(options: AnchoredPositionOptions): CSSProperties | null {
+/**
+ * Keep a `position: fixed` floating element anchored to a trigger.
+ *
+ * `reposition` is an optional signal: change it and the panel is placed again
+ * from the anchor's CURRENT box. The hook re-places on scroll and resize by
+ * itself, but an anchor can MOVE without either event — a row above it is
+ * removed, a bar appears, the list is re-sorted — and a panel left at the old
+ * coordinates then points at the wrong thing.
+ */
+export function useAnchoredPosition(options: AnchoredPositionOptions, reposition?: unknown): CSSProperties | null {
   const { open, anchorRef, panelRef, side = 'bottom', align = 'start', gap, margin } = options
   const [position, setPosition] = useState<CSSProperties | null>(null)
 
@@ -107,7 +115,7 @@ export function useAnchoredPosition(options: AnchoredPositionOptions): CSSProper
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open, anchorRef, panelRef, side, align, gap, margin])
+  }, [open, anchorRef, panelRef, side, align, gap, margin, reposition])
 
   return position
 }

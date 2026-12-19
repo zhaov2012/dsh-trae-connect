@@ -12,7 +12,7 @@
  * (`TraePoolPreferences`) and writes them back through the card's verified
  * regions-write helper.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import {
   regionPoolOf,
@@ -32,6 +32,7 @@ import type {
   TraeWebPoolDeleteAnswer,
 } from '../status-paths.ts'
 import { poolFailureOf, poolFailureText, type PoolFailureInput } from './pool-failure.ts'
+import { DeleteConfirm } from './delete-confirm.tsx'
 import { writeSettingsField } from './TraeUsageCard.tsx'
 import { POOL_TEST_TIMEOUT_MS, applyTestLine, outcomeLabel, testLinesOf } from './pool-test.ts'
 import { resolveRequestUrl } from './request-url.ts'
@@ -216,6 +217,26 @@ function servingAccount(pool: TraeWebPool): TraeWebPoolAccount | undefined {
 }
 
 /**
+ * The key an armed delete bubble is held under.
+ *
+ * The KIND of row is part of the key on purpose: a member row and a ghost row
+ * share the accountId space (the roster is polled, so an account can leave
+ * `pool.accounts` and stay in the membership list — it simply changes from a
+ * member row to a ghost row). Keyed by the id alone, that change would carry
+ * the ARMED state onto the new row: the old bubble unmounts and the new one
+ * mounts already open, so a question nobody asked pops up by itself and takes
+ * the focus.
+ */
+function memberDeleteKey(accountId: string): string {
+  return `member:${accountId}`
+}
+
+/** The armed key of a GHOST row — see {@link memberDeleteKey}. */
+function ghostDeleteKey(accountId: string): string {
+  return `ghost:${accountId}`
+}
+
+/**
  * Render a route refusal into a card-safe string. The error statuses the Host
  * can answer with are listed in the card doc; every one here must render as
  * TEXT (never crash). `origin-not-trusted`/`pool-unavailable` carry no body, so
@@ -290,6 +311,12 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   // success marker, or a completed delete would leave the removed row showing a
   // spinner forever — so this is a transient Set cleared in `finally`.
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(() => new Set())
+  // The row whose Delete is AWAITING CONFIRMATION. One key, not a set: two
+  // open bubbles would leave the user with two ways to delete and no idea
+  // which one was live. The key carries the row's KIND as well as its id, so
+  // the armed state cannot migrate from a member row to a ghost row (or back)
+  // when the polled roster changes underneath it.
+  const [confirmingDeleteKey, setConfirmingDeleteKey] = useState<string | undefined>(undefined)
   // A transient guidance line telling the user where an account that could not
   // be erased actually lives (a Trae desktop login the plugin does not own).
   const [deleteHint, setDeleteHint] = useState<
@@ -306,6 +333,21 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   useEffect(() => { mountRef.current = true; return () => { mountRef.current = false } }, [])
 
   useEffect(() => settingsScope?.subscribe(() => { setSettingsTick(tick => tick + 1) }), [settingsScope])
+
+  /**
+   * Close the confirmation bubble.
+   *
+   * Stable on purpose: the bubble's outside-press listener is re-subscribed
+   * whenever this identity changes, and a fresh closure on every render would
+   * churn that listener for nothing.
+   */
+  const closeConfirm = useCallback(() => { setConfirmingDeleteKey(undefined) }, [])
+
+  useEffect(() => {
+    // Any other action (a batch test, a save) takes the card over; an open
+    // bubble would then hover over a card that is already doing something else.
+    if (busy !== undefined) setConfirmingDeleteKey(undefined)
+  }, [busy])
 
   const pushLog = (tone: LogEntry['tone'], text: string) => {
     if (!mountRef.current) return
@@ -332,6 +374,26 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
     }
     return result
   }, [saved, pool, knownIds])
+
+  /**
+   * The armed bubble must not outlive the row that armed it.
+   *
+   * The roster is polled, so a row can disappear — or change kind — without
+   * the user doing anything. An armed key with no row behind it would open a
+   * bubble by itself the moment an account with that id came back.
+   */
+  useEffect(() => {
+    if (confirmingDeleteKey === undefined) return
+    const separator = confirmingDeleteKey.indexOf(':')
+    const kind = separator === -1 ? '' : confirmingDeleteKey.slice(0, separator)
+    const accountId = separator === -1 ? confirmingDeleteKey : confirmingDeleteKey.slice(separator + 1)
+    const stillRendered = kind === 'member'
+      ? pool.accounts.some(account => account.accountId === accountId)
+      : kind === 'ghost'
+        ? ghosts.some(ghost => ghost.accountId === accountId)
+        : false
+    if (!stillRendered) setConfirmingDeleteKey(undefined)
+  }, [confirmingDeleteKey, pool, ghosts])
 
   // Dirty compares enabled / targetModelId / membership ids ORDER-INSENSITIVELY (#3).
   const dirty = enabled !== saved.enabled
@@ -593,6 +655,10 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
    */
   const deleteAccount = async (account: { accountId: string; accountName: string }): Promise<void> => {
     if (busy !== undefined || deletingIds.has(account.accountId)) return
+    // The bubble is gone by now: the user confirmed inside it. Close it by id
+    // as well, so a delete started from anywhere else cannot leave a bubble
+    // hovering over a row that is already gone.
+    setConfirmingDeleteKey(undefined)
     setBusy('delete')
     setDeletingIds(prev => new Set(prev).add(account.accountId))
     setDeleteHint(undefined)
@@ -914,7 +980,10 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               // an otherwise claimable `签到 +100` button (issue #114).
               disabled={busy !== undefined || !writable}
               deleting={deletingIds.has(account.accountId)}
-              onDelete={() => { void deleteAccount(account) }}
+              confirming={confirmingDeleteKey === memberDeleteKey(account.accountId)}
+              onArmDelete={() => { setConfirmingDeleteKey(memberDeleteKey(account.accountId)) }}
+              onCancelDelete={closeConfirm}
+              onConfirmDelete={() => { setConfirmingDeleteKey(undefined); void deleteAccount(account) }}
               canDelete={pool.deleteSupported === true}
               formatNumber={formatNumber}
               relativeAt={relativeAt}
@@ -930,7 +999,10 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               t={t}
               disabled={busy !== undefined || !writable}
               deleting={deletingIds.has(ghost.accountId)}
-              onDelete={() => { void deleteAccount(ghost) }}
+              confirming={confirmingDeleteKey === ghostDeleteKey(ghost.accountId)}
+              onArmDelete={() => { setConfirmingDeleteKey(ghostDeleteKey(ghost.accountId)) }}
+              onCancelDelete={closeConfirm}
+              onConfirmDelete={() => { setConfirmingDeleteKey(undefined); void deleteAccount(ghost) }}
               canDelete={pool.deleteSupported === true}
             />
           ))}
@@ -1178,13 +1250,20 @@ interface MemberRowProps {
   t: T
   disabled: boolean
   deleting: boolean
-  onDelete: () => void
+  /** True when THIS row's confirmation bubble is the open one. */
+  confirming: boolean
+  /** Open this row's confirmation bubble. */
+  onArmDelete: () => void
+  /** Close the bubble without deleting. */
+  onCancelDelete: () => void
+  /** The user confirmed inside the bubble: delete. */
+  onConfirmDelete: () => void
   canDelete: boolean
   formatNumber: (value: number) => string
   relativeAt: (at: number, now: number, t: T) => string
 }
 
-function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabled, deleting, onDelete, canDelete, formatNumber, relativeAt, detail, claim, onClaim, showCheckin, deviceClaimed, poolEnabled, poolModelId, noTargetModel = false }: MemberRowProps): ReactElement {
+function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabled, deleting, confirming, onArmDelete, onCancelDelete, onConfirmDelete, canDelete, formatNumber, relativeAt, detail, claim, onClaim, showCheckin, deviceClaimed, poolEnabled, poolModelId, noTargetModel = false }: MemberRowProps): ReactElement {
   /**
    * Whether this row is the one billing the next request — and, with the pool on,
    * whether that claim is the pool's own.
@@ -1348,17 +1427,23 @@ function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabl
           onClick={onTest}
         >{t('row.poolRowTest')}</button>
         {/* A Host that cannot delete (legacy, no deleteAccountOf) must not render
-            a button whose only outcome is a 503; `canDelete` mirrors that. */}
+            a button whose only outcome is a 503; `canDelete` mirrors that.
+            The button only ARMS the confirmation bubble: deleting an account
+            erases its credential copy AND signs it out of the Trae app, which
+            is too much to do on one click in a column of similar buttons. */}
         {canDelete
-          ? <button
-              type="button"
-              className="dsm-btn dsm-btn-outline-danger dsm-trae-pool-delete"
-              disabled={disabled || deleting}
-              aria-label={t('row.poolRowDeleteAria', { accountName: account.accountName })}
-              onClick={onDelete}
-            >
-              {deleting ? t('row.poolRowDeleting') : t('row.poolRowDelete')}
-            </button>
+          ? <DeleteConfirm
+              accountName={account.accountName}
+              caption={deleting ? t('row.poolRowDeleting') : t('row.poolRowDelete')}
+              ariaLabel={t('row.poolRowDeleteAria', { accountName: account.accountName })}
+              disabled={disabled}
+              deleting={deleting}
+              open={confirming}
+              onOpen={onArmDelete}
+              onClose={onCancelDelete}
+              onConfirm={onConfirmDelete}
+              t={t}
+            />
           : null}
       </div>
     </div>
@@ -1374,11 +1459,18 @@ interface MemberGhostRowProps {
   t: T
   disabled: boolean
   deleting: boolean
-  onDelete: () => void
+  /** True when THIS row's confirmation bubble is the open one. */
+  confirming: boolean
+  /** Open this row's confirmation bubble. */
+  onArmDelete: () => void
+  /** Close the bubble without deleting. */
+  onCancelDelete: () => void
+  /** The user confirmed inside the bubble: delete. */
+  onConfirmDelete: () => void
   canDelete: boolean
 }
 
-function MemberGhostRow({ ghost, checked, onToggle, t, disabled, deleting, onDelete, canDelete, showCheckin }: MemberGhostRowProps): ReactElement {
+function MemberGhostRow({ ghost, checked, onToggle, t, disabled, deleting, confirming, onArmDelete, onCancelDelete, onConfirmDelete, canDelete, showCheckin }: MemberGhostRowProps): ReactElement {
   return (
     <div className="dsm-trae-pool-row dsm-trae-pool-row-ghost" role="row" data-account-id={ghost.accountId}>
       <div className="dsm-trae-pool-account">
@@ -1411,15 +1503,18 @@ function MemberGhostRow({ ghost, checked, onToggle, t, disabled, deleting, onDel
         : null}
       <div className="dsm-trae-pool-row-actions">
         {canDelete
-          ? <button
-              type="button"
-              className="dsm-btn dsm-btn-outline-danger dsm-trae-pool-delete"
-              disabled={disabled || deleting}
-              aria-label={t('row.poolGhostDeleteAria', { accountName: ghost.accountName })}
-              onClick={onDelete}
-            >
-              {deleting ? t('row.poolRowDeleting') : t('row.poolRowDelete')}
-            </button>
+          ? <DeleteConfirm
+              accountName={ghost.accountName}
+              caption={deleting ? t('row.poolRowDeleting') : t('row.poolRowDelete')}
+              ariaLabel={t('row.poolGhostDeleteAria', { accountName: ghost.accountName })}
+              disabled={disabled}
+              deleting={deleting}
+              open={confirming}
+              onOpen={onArmDelete}
+              onClose={onCancelDelete}
+              onConfirm={onConfirmDelete}
+              t={t}
+            />
           : null}
       </div>
     </div>

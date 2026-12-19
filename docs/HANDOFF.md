@@ -69,6 +69,24 @@ DSH PiAiAdapter
 
 **文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
 
+### 1.2 工作副本里有未发布的改动（4.20.2 之后）
+
+**做了什么。** 账号池每一行的「删除」不再一点就删：按钮只**弹出一个确认气泡**，删除在气泡里再点一次「删除」才发生。删一个账号会同时抹掉插件自己那份凭据、把账号从 Trae 桌面端登出、去掉池成员与草稿选择——在一列长得差不多的按钮里点错一次就没了，所以「问一句」比「再点一次」便宜。
+
+**为什么不用宿主那个现成气泡。** 宿主的气泡是常驻 DOM、靠 opacity 藏起来的：关闭时它仍在无障碍树里，里面的按钮仍可聚焦（`aria-hidden` 里有可聚焦元素 + 键盘陷阱）。这里改成**只在打开时挂载**，关闭时彻底不在树里；入场动画补上常驻气泡本来就有、但被 opacity 吃掉的那段过渡。
+
+**这一轮对抗式审查揪出的三个真问题（都已修）：**
+
+| 问题 | 为什么会出事 | 怎么修 |
+| --- | --- | --- |
+| armed 状态跟着行「换身份」 | 名册是轮询的：账号退出名册但仍在成员列表里，行会从成员行变成幽灵行（ghost row），**accountId 是同一个**。只按 id 记 armed 状态的话，旧气泡卸载、新气泡一挂上就是打开的——没人问的问题自己弹出来，还把焦点抢走 | armed 的键带上**行的种类**（`member:` / `ghost:`），再补一道对账：armed 的键背后没有行了就清掉 |
+| 关闭气泡不还焦点 | 气泡是 portaled 的，关闭即卸载，焦点被浏览器丢回 `<body>`，键盘用户被扔到文档开头 | 记住「曾经打开过」，关闭时若焦点真的丢了就还给触发按钮（别人点了别的控件、焦点已经不在时就不抢） |
+| 气泡不跟着按钮走 | 气泡是 fixed 定位；锚点移动（上面的行没了、保存条出现、名册重排）不触发 scroll/resize，共享的 hook 看不见锚点动了 | 打开时按帧比对按钮的盒子，动了就重新定位（jsdom 没有布局，所以这条靠手写几何来测） |
+
+**验证。** `pnpm run check` exit 0（132 文件 / 1702 例全过，typecheck 与 build 绿）；`pnpm run verify:privacy` 17 checks 全 OK、无 skip。两个关键用例都**先红后绿**：回退修复后，`the bubble does not open by itself when the armed row changes kind` 报出 `role="dialog"` 还在；`the bubble follows the button when the row moves` 报出气泡停在 `191px`、没跟到 `291px`。
+
+**还没做。** 版本号没动（仍是 4.20.2），CHANGELOG 没写新段，README 双语没动——发版时按 `RELEASING.md` 的八步走，发成 4.20.3。界面上还看不到：改了 `src/` 要重跑 `pnpm run build` 并重启 DSH（见 §6 的注意事项）。
+
 ## 2. 4.20.1 做了三件事（本版）
 
 ### 2.1 卡片顶部的供应商页签行整行撤掉，供应商开关搬进「能力」栏

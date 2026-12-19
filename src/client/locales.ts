@@ -500,6 +500,12 @@ export const en = {
   'row.poolRowDeleteAria': 'Delete {accountName} from this machine: the plugin\'s copy and its Trae app login (this will sign it out of Trae)',
   'row.poolRowDeleting': 'Deleting…',
   'row.poolGhostDeleteAria': 'Delete the saved but unreachable account {accountName} from this machine',
+  // The second step of Delete: the button only arms this bubble, and the
+  // account is deleted when the user confirms inside it.
+  'row.poolDeleteConfirmQuestion': 'Delete {accountName}?',
+  'row.poolDeleteConfirmCancel': 'Cancel',
+  'row.poolDeleteConfirmOk': 'Delete',
+  'row.poolDeleteConfirmOkAria': 'Delete {accountName}',
   'row.poolRowDeleteError': 'Could not delete {accountName}: {message}',
   'row.poolRowDeleteFailed': 'the deletion was not confirmed',
   'row.poolRowDeleted': 'Deleted the credential copy of {accountName}.',
@@ -988,6 +994,11 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.poolRowDeleteAria': '删除 {accountName} 的插件副本，并将该账号从 Trae 应用中退出登录',
   'row.poolRowDeleting': '删除中…',
   'row.poolGhostDeleteAria': '从本机删除已保存但无法登录的账号 {accountName}',
+  // 删除的第二步：按钮只弹出这个气泡，用户在气泡里确认后才真的删除。
+  'row.poolDeleteConfirmQuestion': '确定删除 {accountName}？',
+  'row.poolDeleteConfirmCancel': '取消',
+  'row.poolDeleteConfirmOk': '删除',
+  'row.poolDeleteConfirmOkAria': '删除 {accountName}',
   'row.poolRowDeleteError': '无法删除 {accountName}：{message}',
   'row.poolRowDeleteFailed': '删除未得到确认',
   'row.poolRowDeleted': '已删除 {accountName} 的凭据副本。',
