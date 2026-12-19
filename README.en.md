@@ -18,8 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/v/dsh-trae-connect?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/d18m/dsh-trae-connect?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/releases/latest"><img src="https://img.shields.io/github/v/release/zhaov2012/dsh-trae-connect?style=flat-square&label=release&color=blue" alt="latest release"></a>
   <a href="https://github.com/zhaov2012/dsh-trae-connect/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhaov2012/dsh-trae-connect/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/zhaov2012/dsh-trae-connect?style=flat-square" alt="MIT license"></a>
   <a href="https://github.com/zhaov2012/dsh-trae-connect/stargazers"><img src="https://img.shields.io/github/stars/zhaov2012/dsh-trae-connect?style=flat-square" alt="GitHub stars"></a>
@@ -259,15 +258,35 @@ Exit codes: `0` success, `1` the sign-in did not complete, `2` bad arguments. **
 
 ## Install
 
-```sh
-dsh plugin --profile desktop add dsh-trae-connect
-```
+> **This plugin is not published to the npm registry.** There are exactly three ways to install it: the `.tgz` asset on a GitHub release, the Git repository, and a `link:` source tree in the local desktop profile.
 
-Or directly via npm:
+**Option 1: install from the Git repository** (recommended, gets the latest code)
 
 ```sh
-npm install dsh-trae-connect
+dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect
 ```
+
+**Option 2: install from the GitHub release `.tgz` asset** (use this when you want a pinned version)
+
+Download `dsh-trae-connect-<version>.tgz` for the release you want from the [Releases](https://github.com/zhaov2012/dsh-trae-connect/releases) page (one asset per release), then:
+
+```sh
+dsh plugin --profile desktop add ./dsh-trae-connect-<version>.tgz
+```
+
+**Option 3: a `link:` source tree in the local desktop profile** (for developer machines)
+
+```sh
+dsh plugin --profile desktop add /path/to/dsh-trae-connect
+```
+
+After editing the code, rebuild (`pnpm run build`) and restart DSH Desktop for the change to take effect — see [Development](#development).
+
+For the Web profile, replace `--profile desktop` with `--profile web`.
+
+> The desktop profile is owned exclusively by the Electron app. If the `dsh` command is not on your PATH, use the carrier CLI bundled with the DSH app (the path depends on the install location, for example `<DSH install dir>\resources\runtime\cli\bin\dsh.cmd`).
+
+To update, run the same command again (Git repository install); with the `.tgz` asset, download the newer version's asset and install it instead.
 
 Restart the DSH process after install/update/uninstall.
 

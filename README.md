@@ -18,8 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/v/dsh-trae-connect?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/dsh-trae-connect"><img src="https://img.shields.io/npm/d18m/dsh-trae-connect?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/zhaov2012/dsh-trae-connect/releases/latest"><img src="https://img.shields.io/github/v/release/zhaov2012/dsh-trae-connect?style=flat-square&label=release&color=blue" alt="latest release"></a>
   <a href="https://github.com/zhaov2012/dsh-trae-connect/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhaov2012/dsh-trae-connect/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/zhaov2012/dsh-trae-connect?style=flat-square" alt="MIT license"></a>
   <a href="https://github.com/zhaov2012/dsh-trae-connect/stargazers"><img src="https://img.shields.io/github/stars/zhaov2012/dsh-trae-connect?style=flat-square" alt="GitHub stars"></a>
@@ -276,17 +275,35 @@ dsh-trae-connect logout [--region cn]                 # 只删插件自有文件
 
 ## 安装
 
-推荐使用 DSH 插件命令安装 npm 已发布版本：
+> **本插件不发布到 npm registry。** 只有下面三种装法：GitHub Release 的 tgz 附件、Git 仓库、以及本机 desktop profile 的 `link:` 源码树。
+
+**方式一：从 Git 仓库安装**（推荐，拿到最新代码）
 
 ```sh
-dsh plugin --profile desktop add dsh-trae-connect
+dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect
 ```
 
-或直接通过 npm 安装：
+**方式二：从 GitHub Release 的 tgz 附件安装**（要固定版本时用）
+
+到 [Releases](https://github.com/zhaov2012/dsh-trae-connect/releases) 页面下载对应版本的 `dsh-trae-connect-<版本号>.tgz`（每个版本挂一个附件），然后：
 
 ```sh
-npm install dsh-trae-connect
+dsh plugin --profile desktop add ./dsh-trae-connect-<版本号>.tgz
 ```
+
+**方式三：本机 desktop profile 用 `link:` 源码树**（开发者机器用）
+
+```sh
+dsh plugin --profile desktop add /path/to/dsh-trae-connect
+```
+
+改完代码要重新构建（`pnpm run build`）并重启 DSH Desktop 才生效，详见[开发](#开发)。
+
+Web profile 把 `--profile desktop` 换成 `--profile web`。
+
+> 桌面版的 profile 由 Electron 应用独占，若 `dsh` 命令不在 PATH 中，请使用 DSH 应用自带的载体 CLI（路径随安装位置而变，例如 `<DSH安装目录>\resources\runtime\cli\bin\dsh.cmd`）。
+
+更新同一条命令再跑一次即可（Git 仓库装）；用 tgz 附件装的，换成新版本的附件重装。
 
 安装、更新或卸载 bundle 后，需要重启对应的 DSH 进程。
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.20.2 (2026-12-19)
+
+### Changes
+
+#### 分发方式变更：不再发 npm，改走 GitHub Release 附件 + Git 仓库安装
+
+**为什么。** 这个包名 `dsh-trae-connect` **从来没有发布到 npm registry**——`npm view dsh-trae-connect versions` 返回 E404，4.20.0 与 4.20.1 都只停在「本地 tag + GitHub Release」这一步，包从来没有真正落到 registry 上。继续把一条走不通的安装路径（`npm i dsh-trae-connect`）写进文档没有意义：它对谁都不成立，写在 README 与本文档里只会让人以为装不上是自己机器的问题。所以本版把分发方式定死：**GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**，本机 desktop profile 继续用 `link:` 挂源码树。
+
+**改了什么。** 本次无代码改动，仅分发方式变更：`src/`、`tests/` 的功能代码一个字没动（版本号那一处 bump 除外），变的是「包从哪儿来」。
+
+| 分发路径 | 做法 |
+| --- | --- |
+| GitHub Release 附件 | 每个版本在 GitHub Release 上挂 1 个 `.tgz` 附件，下载后本地安装 |
+| Git 仓库安装 | `dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect` |
+| 本机源码树（开发用） | desktop profile 用 `link:` 指向工作副本；改了 `src/` 要重跑 `pnpm run build` 并重启 DSH |
+
+**对现有用户的影响。** 已经在用 4.20.0 或 4.20.1 的人**不需要做任何操作**：两个版本的 GitHub Release 都已建好，源码内容与本版一致，本版只改了分发方式，没碰任何功能。**也没有迁移成本**：npm 那条安装路径从来不存在过（这个包名一次都没进过 registry），所以不存在「从 npm 迁到 GitHub」这件事——没人从 npm 装过这个插件，也就没有什么要从 npm 上撤下来。
+
+**验证。** 本次无代码改动，仅分发方式变更；没有新的测试数字——4.20.1 那次实测的 `pnpm run check` 与 `pnpm run verify:privacy` 结果对这份源码仍然适用。
+
 ## 4.20.1 (2026-12-18)
 
 ### Changes

@@ -87,10 +87,16 @@ pnpm run verify:privacy      # 只扫发布物：PNG 字节流 + OCR 渲染文�
 
 ## 四、发布
 
-完整流程见 [`RELEASING.md`](RELEASING.md)，两条不能忘：
+完整流程见 [`RELEASING.md`](RELEASING.md)，三条不能忘：
 
-1. **`npm login` 与 `npm publish` 交给维护者跑**，AI 不代跑（2FA 授权窗口很短，
-   转述链路赶不上）。AI 负责跑检查、改版本号、写 CHANGELOG、commit、打 tag、push。
+1. **本 fork 不发布到 npm registry。** 包名 `dsh-trae-connect` 从未发布到 npm
+   （`npm view dsh-trae-connect versions` → E404），分发物是 **GitHub Release 上挂的
+   tgz 附件**。所以上游那条「`npm login` 与 `npm publish` 交给维护者跑」在这里
+   **没有对应步骤**——不要把 `npm publish` 塞进流程，核验也一律带 `--skip-npm`
+   （`node scripts/verify-release.mjs --skip-npm`）。
 2. **发包前必须有一次独立审查**，确认本次 diff 里没有私货，且 `npm pack --dry-run`
    的清单里没有 `tests/`、`scripts/verify-release.mjs`。`scripts/verify-windows.mjs`
    是**有意**随包的（README 指引 Windows 用户跑它），不要当成漏出去的脚本。
+3. **打包不等于过门禁。** `prepublishOnly` 只在 `npm publish` 时触发，本 fork 不
+   publish，所以 `npm pack`（只触发 `prepack` 构建）**不会**自动跑隐私门禁——
+   打包前必须手动跑一次 `pnpm run verify:privacy` 并确认全绿。

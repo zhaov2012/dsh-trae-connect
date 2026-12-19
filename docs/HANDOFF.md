@@ -1,8 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前版本 **4.20.1**：**已提交、已打 tag、已推 origin、GitHub Release 已建**——只差 `npm publish`（必须交回维护者本人跑，见 §7.1）。
-> 新包名 `dsh-trae-connect` 在 npm 上仍不存在（`npm view dsh-trae-connect versions` 返回 404），所以 4.20.0 与 4.20.1 都还没真正发到 npm 上。
+> 当前已发布版本 **4.20.1**：**已提交、已打 tag、已推 origin、GitHub Release 已建**。下一个版本 **4.20.2** 的文档已就位（`CHANGELOG.md` 的 4.20.2 段 + `docs/RELEASE_NOTES_v4.20.2.md`），**尚未提交、未打 tag**（见 §7.2）。
+> **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
 
@@ -29,9 +29,11 @@
 
 ## 1. 当前状态
 
-版本 `4.20.1`（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 都是 4.20.1，`tests/version.spec.ts` 把两者钉在一起），只服务**国内版（CN）**。
+当前工作副本的版本号已 bump 到 **4.20.2**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 同步改成 4.20.2，`tests/version.spec.ts` 把两者钉在一起，只改一个会红）；**已发布的版本仍是 4.20.1**。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 与 4.20.1 都已 tag、已推 origin、GitHub Release 已建；npm 上还没有这个包（404）；剩下的只有 `npm publish`（交回维护者本人跑）。**
+发布状态一句话：**4.20.0 与 4.20.1 都已 tag、已推 origin、GitHub Release 已建（历史 Release 为 0 附件）；本 fork 已决定不再发 npm，下一个版本 4.20.2 改走 GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装（见 §1.1）。**
+
+**4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。
 
 ```text
 DSH PiAiAdapter
@@ -50,6 +52,22 @@ DSH PiAiAdapter
 2. **网页登录**（4.20.0 新增）：没装 Trae 桌面端的机器也能登录，`src/web-login.ts` + `src/client/TraeWebLogin.tsx`。
 
 模型目录只读 `solo.trae.cn/api/remote/v1/models`；`solo.trae.cn/api/remote/v1/chat_sessions` 轮询路线已删除（拿不回结构化 `tool_calls`）。
+
+### 1.1 分发方式：本 fork 不再发 npm
+
+**决定。** 本 fork **不发布到 npm registry**。理由是事实而不是偏好：包名 `dsh-trae-connect` **从来没有在 registry 上存在过**（`npm view dsh-trae-connect versions` 返回 E404）——4.20.0 与 4.20.1 都只停在「本地 tag + GitHub Release」这一步。往 registry 上发一个没人用过的包名，换不来任何用户。
+
+**分发改为三条路径：**
+
+| 路径 | 做法 |
+| --- | --- |
+| GitHub Release 附件 | 每个版本在 GitHub Release 上挂 **1 个 `.tgz` 附件**，用户下载后本地安装 |
+| Git 仓库安装 | `dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect` |
+| 本机源码树（开发用） | desktop profile 用 `link:` 指向 B 副本（见 §6）；改了 `src/` 要重跑 `pnpm run build` 并重启 DSH |
+
+**对现有用户没有影响**：已经在用 4.20.0 / 4.20.1 的人不需要做任何操作；npm 那条安装路径从来不存在过，所以也没有迁移成本。
+
+**注意**：`AGENTS.md` 已经按本决定改过（第四节：不发 npm、发布核验一律带 `--skip-npm`、打包前要手动跑一次 `pnpm run verify:privacy`），但 `RELEASING.md` 的九步仍是旧口径——第 5～8 步（`npm publish` / 2FA / registry 校验 / `verify:release` 的 registry 比对）与第 9 步「附件不加」都还写着 npm 流程，**待维护者改写**（本文件不代劳）。
 
 ## 2. 4.20.1 做了三件事（本版）
 
@@ -135,6 +153,8 @@ pnpm run verify:privacy → exit 0，privacy verification passed (17 checks, no 
 npm pack --dry-run      → exit 0，dsh-trae-connect@4.20.1，18 个文件
 ```
 
+**4.20.2 没有代码改动**（只有分发方式变更），上面这组数字对 4.20.2 仍然适用；本版没有新的测试口径。
+
 - `verify:privacy` 的 **OCR 那一行必须是 OK**，出现 SKIP 说明后端没起来，在 `DSH_STRICT_PRIVACY=1` 或 `npm publish` 流程里会被判失败。
 - **CI 不能替代本地门禁**：CI 跑 ubuntu 与 windows 两条线，Windows 的路径分隔符与文件系统行为都栽过；而图片只能靠 OCR 校验（会漏全角、插空格、低对比度），**新增或替换 `docs/assets/` 下的图必须自己打开看一眼实际像素**。
 - 本机**没有 playwright**，做不了真实浏览器 E2E。
@@ -210,6 +230,22 @@ tools/section-shot.tsx
 - 新增 `tests/cn-only.spec.ts`（15 例）、`tests/cn-provider.spec.ts`。
 - 删除 `tests/card-enterprise-panel.spec.tsx`、`tests/enterprise-provider.spec.ts`。
 
+### 5.3 4.20.2：文档已就位，尚未提交（下一个要发的版本）
+
+4.20.2 **只做一件事：把分发方式从 npm 改成 GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**。本轮文档改动只碰三个文件：
+
+```text
+CHANGELOG.md                    （顶部新增 4.20.2 段）
+docs/RELEASE_NOTES_v4.20.2.md   （新增）
+docs/HANDOFF.md                 （本文件）
+```
+
+- **无功能代码改动**：`src/`（除版本常量）与 `tests/` 一个字没动，所以 4.20.1 那次实测的数字仍然有效（§4）。
+- **版本号已在工作区 bump 到 4.20.2**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 同步改过（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）；这两个文件随发版提交一起进仓库（见 §7.2）。
+- **同批还有两处为同一次决定服务的改动**（都在工作区，未提交）：双语 README 的安装章节与顶部徽章已从 npm 改成「不发布到 npm registry」的三条装法（GitHub Release 的 tgz 附件 / Git 仓库 / 本机 `link:` 源码树）。它们随发版提交一起进仓库。
+- **尚未提交、尚未打 tag**：本轮**不 commit、不 push**（按维护者的要求）。
+- 4.20.0 与 4.20.1 的 Release 是 **0 附件**（历史如此）；**从 4.20.2 起每个 Release 挂 1 个 `.tgz`**。
+
 ## 6. DSH Desktop 接入状态
 
 **尚未完成真实 DSH Desktop 端到端安装验证**（这是当前最大的未验证项）。
@@ -236,11 +272,25 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - ② **打 tag** `v4.20.1`（annotated，指向 ① 那个提交）。✅ 已做（tag 对象 `b4207a5`）
 - ③ **push**：`git push origin main` 与 `git push origin v4.20.1`——只推 `origin`（`upstream` 是只读的，push 会被拒）。✅ 已做
 - ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾，附件不加（历史 Release 均为 0 附件，包在 npm 上）。✅ 已做（release id 487769996）
-- ⑤ **`npm publish` —— 必须交回维护者本人跑**：本机 `npm whoami` 是 **E401**（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者执行（2FA 授权窗口很短，转述链路赶不上）。发布后用 `npm view dsh-trae-connect versions` 确认 4.20.1 出现，再跑 `node scripts/verify-release.mjs`（不带 `--skip-npm`）做线上包与 tag 的逐文件比对。⏳ **待维护者执行**
+- ⑤ **`npm publish` —— ❌ 取消**。本 fork 已决定不再发 npm（见 §1.1）：这个包名从来没有进过 registry，4.20.0 / 4.20.1 也从未真正发到 npm 上，所以**没有「要补发的包」**，也没有 `npm publish` 这一步。4.20.1 的分发物就是它的 GitHub Release。
 
-发包前的清单已跑通（exit 0）：包名 `dsh-trae-connect@4.20.1`、**18 个文件**，清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**包名 `dsh-trae-connect` 在 npm 上尚不存在（E404），发布后用 `npm view dsh-trae-connect versions` 确认，不要拿 tarball 能否下载当判据。**
+发包前的清单已跑通（exit 0）：包名 `dsh-trae-connect@4.20.1`、**18 个文件**，清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**从 4.20.2 起这份清单就是 `.tgz` 附件的内容**（附件照它打），**不再走 npm registry**（见 §1.1）。
 
-### 7.2 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
+### 7.2 4.20.2 的发布清单（下一步：走 GitHub Release 附件，不发 npm）
+
+按 §1.1 的决定，4.20.2 **不发 npm**，成品是 GitHub Release 上挂着的那个 `.tgz`。《RELEASING.md》的九步在这里改写成下面这串：
+
+- ① **确认代码 / 测试 / 版权**：4.20.2 无代码改动，§4 那组数字仍然成立；仍要跑一遍 `pnpm run check` 与 `pnpm run verify:privacy`（OCR 行必须是 OK）。发布核验走 `node scripts/verify-release.mjs --skip-npm`（本 fork 不发 npm，核验一律带 `--skip-npm`）。⏳ **待执行**
+- ② **改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.2**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。✅ 已做（工作区已 bump，**未提交**，随 ④ 的发版提交一起进仓库）
+- ③ **CHANGELOG 定稿日期**：4.20.2 段已写好（`## 4.20.2 (2026-12-19)`），日期要在打 tag 之前就是实际发布日期。✅ 已写
+- ④ **一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.2`——只推 `origin`（`upstream` 是只读的，push 会被拒）。⏳ **待执行**（tag 一旦推送就不得移动）
+- ⑤ **打 `.tgz` 附件**：`npm pack` 产出 `dsh-trae-connect-4.20.2.tgz`（清单照 4.20.1 那次跑通的结果：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。⏳ **待执行**
+- ⑥ **建 GitHub Release `v4.20.2`**：tag 先推、Release 后建；正文用 `docs/RELEASE_NOTES_v4.20.2.md`（或 `CHANGELOG.md` 的 4.20.2 段），draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**（4.20.0 / 4.20.1 的 Release 是 0 附件，从本版起每个 Release 挂 1 个）。本机**没有 `gh` CLI**，走 GitHub API 或网页手工建。⏳ **待执行**
+- ⑦ **验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。⏳ **待执行**
+
+> **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`（`node scripts/verify-release.mjs --skip-npm`）。本机 `npm whoami` 是 E401（未登录），对本流程无影响。
+
+### 7.3 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
 
 - ① 重启 DSH Desktop（会中断当前运行中的应用）。
 - ② 确认模型选择器出现 Trae 模型。
@@ -268,5 +318,6 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
 - `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
+- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`

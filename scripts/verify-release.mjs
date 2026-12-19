@@ -241,7 +241,7 @@ if (!skipNpm) {
       '无法从 registry 读取版本列表。',
       '',
       '这通常是网络或代理问题，而不是发布状态问题 —— 不要把「读不到」当成',
-      '「没发出去」。RELEASING.md 第 7 步说明了如何区分这两种情况。',
+      '「没发出去」。RELEASING.md 第 8 步说明了本 fork 为什么一律带 --skip-npm。',
       '',
       `底层错误：${error instanceof Error ? error.message : String(error)}`,
     ])

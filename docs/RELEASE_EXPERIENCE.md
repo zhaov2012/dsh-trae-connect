@@ -3,6 +3,12 @@
 > 本文档把团队已验证项目 `dsh-subagent-default-model` 的发布与插件工程经验浓缩成可复用备忘，
 > 供 `dsh-connect-trae` 及后续 DSH 插件项目同步。
 > 权威发布流程仍以本仓库根目录 [`RELEASING.md`](../RELEASING.md) 为准；本文档是「为什么这么做 + 别踩的坑 + 环境配置」。
+>
+> ⚠️ **本 fork 不发布到 npm registry**：包名 `dsh-trae-connect` 从未上过 npm，
+> 分发物是 **GitHub Release 上挂的 tgz 附件**。所以本文里凡是 npm 专属的内容
+> （`npm publish` / 2FA / `npm view` / registry 缓存延迟）都只是 **npm 时代的历史记录**，
+> 留着是因为那些坑仍然值得知道，但它们对应的步骤在当前流程里**不存在**——
+> 发布与核验请按 `RELEASING.md` 的现行流程走。
 
 ## 1. 本机 git / npm 环境配置（一次性，首次发布前确认）
 

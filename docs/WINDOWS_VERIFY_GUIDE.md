@@ -73,7 +73,8 @@
 node scripts/verify-windows.mjs
 ```
 
-**从 npm 装的插件**（README 的 `dsh plugin add dsh-trae-connect`）脚本在 DSH
+**已安装的插件**（README 里的 `dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect`，
+或 GitHub Release 上挂的 tgz 附件）脚本在 DSH
 profile 的 `node_modules` 里，路径取决于 `$DSH_HOME`（默认 `~\.dsh`）：
 
 ```powershell
