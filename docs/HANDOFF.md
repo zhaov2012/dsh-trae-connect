@@ -431,7 +431,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
 - `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
-- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）
+- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）、`docs/RELEASE_NOTES_v4.20.3.md`（4.20.3 的对外发布说明，待发）
 - `docs/HANDOFF.md`（本文件；§5.4 记了「附件与 tag 逐字节一致」的做法与核验）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`
