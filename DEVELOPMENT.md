@@ -15,9 +15,9 @@
 | 场景 | 行为 |
 | --- | --- |
 | 宿主**没开** | 随便构建 |
-| 宿主**开着**，你只是要验证发布内容 | 用 `pnpm run verify:release` —— 它在**临时 worktree** 里重建，不碰工作树 |
+| 宿主**开着**，你只是要验证发布内容 | 用 `node scripts/verify-release.mjs --skip-npm`（本 fork 不发 npm，核验一律带这个开关）—— 它在**临时 worktree** 里重建，不碰工作树 |
 | 宿主**开着**，你要热更新自己的改动 | 接受崩溃风险；崩了重启应用即可。`prebuild` 钩子会先提醒你 |
-| 宿主**开着**，你要发版 | 先关掉宿主（或用实体副本安装），再 `npm publish` —— `prepack` 也会重建 |
+| 宿主**开着**，你要发版 | 先关掉宿主（或用实体副本安装），再 `npm pack` —— `prepack` 也会重建；打包前记得手动跑一次 `pnpm run verify:privacy`（`prepublishOnly` 只在 `npm publish` 时触发，本 fork 不 publish） |
 
 `scripts/warn-live-host.mjs` 是这条风险的**告示牌**：`pnpm run build` 前会检查「有没有 profile
 软链到本仓库」且「有没有活着的宿主进程」，两者同时成立就打印警告。它**从不失败构建**——

@@ -199,7 +199,9 @@ GitHub 上能看到的发布说明，也是仓库首页右侧的版本入口—�
 | **draft / prerelease** | **都不勾**（与历史 Release 一致） |
 | **附件** | **加**：`dsh-trae-connect-X.Y.Z.tgz`（每个 Release 一个 tgz 附件，这就是本 fork 的分发物） |
 
-> 4.20.0 / 4.20.1 两个历史 Release 是 **0 附件**（那时包还打算走 npm）；**从本版起每个 Release 挂 1 个 `.tgz`**。
+> 4.20.0 / 4.20.1 这两个 Release 当时是 **0 附件**（那时包还打算走 npm）；2026-12-19 给三个 Release
+> 统一补挂了 `.tgz`，并且**重打成与各自 tag 逐字节一致的版本**（做法见第 7 步与 `docs/HANDOFF.md` §5.4）。
+> 现在的状态是：**每个 Release 挂 1 个 `.tgz`**，且包内每个文件都与该 tag 的 blob 一致。
 
 **正文来源**：优先复用 `CHANGELOG.md` 的 `## X.Y.Z` 一节，改写成面向用户的措辞（可参考
 `docs/RELEASE_NOTES_v4.20.2.md` 与 `docs/RELEASE_NOTES_v2.4.0.md` 的写法：开头一段说明「这个版本修了什么」，再分新增/修复/测试，

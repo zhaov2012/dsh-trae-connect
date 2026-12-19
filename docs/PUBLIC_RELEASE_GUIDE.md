@@ -95,10 +95,15 @@ package.json           # npm 自动包含
 6. 提交版本变更。
 7. 创建 annotated tag，确认 tag 指向包含对应版本的提交。
 8. 经用户明确确认后 push 分支和 tag。
-9. 经用户明确确认并处理 npm 2FA 后执行 `npm publish`。
-10. 验证 npm `version`、`dist-tags.latest`、tarball 内容。
-11. 从 npm 在干净 profile 安装，验证 provider 注册、模型目录和短流式对话。
-12. 必要时创建 GitHub Release 和市场提交。
+9. 从 **LF 干净树**（`git -c core.autocrlf=false archive`）打包 `.tgz`，把该文件作为 GitHub Release 的附件。
+10. 验证 Release 附件：下载后与本地包比 sha256；包内每个文件与 `git cat-file blob v<X.Y.Z>:<path>` 逐字节比对。
+11. 在干净 profile 从 Release 附件或 Git 仓库安装，验证 provider 注册、模型目录和短流式对话。
+12. 必要时创建市场提交。
+
+> ⚠️ **本 fork 不发布到 npm registry**（包名 `dsh-trae-connect` 从未进过 registry，
+> `npm view dsh-trae-connect versions` 返回 E404），所以第 9～12 步里**没有 `npm publish`**，
+> 也没有 registry 的 `version` / `dist-tags.latest` 校验。分发物是 GitHub Release 上的 `.tgz`
+> 与 Git 仓库本身。详见 `RELEASING.md` 与 `docs/HANDOFF.md` §1.1。
 
 ## 市场提交（Awesome DSH Plugin）
 
@@ -122,7 +127,7 @@ package.json           # npm 自动包含
 - live E2E 经用户知情后通过。
 - 不存在 token、refresh token、用户 ID、账号数据或本机绝对路径泄漏。
 - README 的支持范围与实际测试证据一致。
-- `npm pack --dry-run` 内容经过人工核对。
+- `npm pack --dry-run` 内容经过人工核对（清单里没有 `tests/`、`scripts/verify-release.mjs`）。
 
 ## 权限边界
 
@@ -132,5 +137,5 @@ package.json           # npm 自动包含
 - Git tag
 - Git push
 - GitHub Release
-- npm publish
+- （本 fork 无此项：不发 npm）
 - 市场提交

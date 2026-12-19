@@ -52,7 +52,7 @@ v4.10.0 的产品图里，账号名被加了马赛克。它的问题是双重的
 | --- | --- | --- |
 | `tests/privacy.spec.ts` | 单测：扫描**整个仓库**的文本文件（夹具 `accountName` 字面量必须是 `DEMO_*` 或合成形状、不含真实账号标识、不含个人 home 路径），并确认版权署名仍在 | `pnpm test`（**不在** `verify:privacy` 里） |
 | `scripts/verify-privacy.mjs` | 发布前：PNG 字节流与渲染文本、随包文本、版权署名仍在、版本与 CHANGELOG 一致 | `pnpm run verify:privacy` |
-| `prepublishOnly` | 把上一行挂进 `npm publish`，失败即中止发布；OCR 缺席时直接拒绝而不是放行 | 自动，无需手动跑 |
+| `prepublishOnly` | 把上一行挂进 `npm publish`，失败即中止发布；OCR 缺席时直接拒绝而不是放行 | **本 fork 不发 npm，这道钩子不会自动跑**——打包前请**手动**跑一次 `pnpm run verify:privacy`（`npm pack` 只触发 `prepack` 构建） |
 | `src/redact.ts` | 运行期脱敏助手（`maskUserPath` / `describeNameShape` / `describeIdShape`），供 `scripts/verify-windows.mjs` 的公开回报使用 | 由该脚本调用 |
 
 > 两道检查**分开跑**：`verify:privacy` 只看发布物，`pnpm test` 覆盖源码与文档。发布前两个都要绿。

@@ -1,7 +1,7 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前已发布版本 **4.20.1**：**已提交、已打 tag、已推 origin、GitHub Release 已建**。下一个版本 **4.20.2** 的文档已就位（`CHANGELOG.md` 的 4.20.2 段 + `docs/RELEASE_NOTES_v4.20.2.md`），**尚未提交、未打 tag**（见 §7.2）。
+> 当前已发布版本 **4.20.2**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.3）。4.20.0 / 4.20.1 / 4.20.2 三个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
 > **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
@@ -29,9 +29,9 @@
 
 ## 1. 当前状态
 
-当前工作副本的版本号已 bump 到 **4.20.2**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 同步改成 4.20.2，`tests/version.spec.ts` 把两者钉在一起，只改一个会红）；**已发布的版本仍是 4.20.1**。插件只服务**国内版（CN）**。
+当前工作副本的版本号是 **4.20.2**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本也是 4.20.2**。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 与 4.20.1 都已 tag、已推 origin、GitHub Release 已建（历史 Release 为 0 附件）；本 fork 已决定不再发 npm，下一个版本 4.20.2 改走 GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装（见 §1.1）。**
+发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。**
 
 **4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。
 
@@ -67,7 +67,7 @@ DSH PiAiAdapter
 
 **对现有用户没有影响**：已经在用 4.20.0 / 4.20.1 的人不需要做任何操作；npm 那条安装路径从来不存在过，所以也没有迁移成本。
 
-**注意**：`AGENTS.md` 已经按本决定改过（第四节：不发 npm、发布核验一律带 `--skip-npm`、打包前要手动跑一次 `pnpm run verify:privacy`），但 `RELEASING.md` 的九步仍是旧口径——第 5～8 步（`npm publish` / 2FA / registry 校验 / `verify:release` 的 registry 比对）与第 9 步「附件不加」都还写着 npm 流程，**待维护者改写**（本文件不代劳）。
+**文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
 
 ## 2. 4.20.1 做了三件事（本版）
 
@@ -150,7 +150,7 @@ pnpm run check          → exit 0（typecheck + test + build 三步串起来跑
 pnpm test               → exit 0，Test Files 132 passed (132)，Tests 1690 passed (1690)
 pnpm run build          → exit 0
 pnpm run verify:privacy → exit 0，privacy verification passed (17 checks, no skips)，OCR 行 OK
-npm pack --dry-run      → exit 0，dsh-trae-connect@4.20.1，18 个文件
+npm pack --dry-run      → exit 0，dsh-trae-connect@4.20.2，18 个文件
 ```
 
 **4.20.2 没有代码改动**（只有分发方式变更），上面这组数字对 4.20.2 仍然适用；本版没有新的测试口径。
@@ -173,7 +173,7 @@ remote  origin   https://github.com/zhaov2012/dsh-trae-connect.git
 commit  edeba4e  feat: 网页登录 + 命令行登录 + 只留国内版 + 改名 dsh-trae-connect（#105 #41 #11 #113）
 diff    147 files changed, 5419 insertions(+), 3007 deletions(-)
 tag     v4.20.0（annotated，tag 对象 8a3d0fb → commit edeba4ee），已推送
-release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非 draft、非 prerelease、0 附件）
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非 draft、非 prerelease、1 个 .tgz 附件，asset id 904204175，1,076,601 B）
 ```
 
 - **`upstream` 是只读的**：在它上面 push 会被拒（`Permission to dingminhua/dsh-connect-trae.git denied to zhaov2012`）。所有提交只推 `origin`。
@@ -189,7 +189,7 @@ branch  main
 commit  896ac9e  fix: 撤掉只剩一个选项的区域页签行（开关搬到「能力」栏）+ 修卡片乱码 + 重出三张产品图
 diff    22 files changed, 519 insertions(+), 276 deletions(-)
 tag     v4.20.1（annotated，tag 对象 b4207a5 → commit 896ac9e），已推送
-release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.1（非 draft、非 prerelease、0 附件）
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.1（非 draft、非 prerelease、1 个 .tgz 附件，asset id 904204363，1,076,878 B）
 ```
 
 本次提交包含的文件（`git status --short` 口径）：
@@ -230,21 +230,60 @@ tools/section-shot.tsx
 - 新增 `tests/cn-only.spec.ts`（15 例）、`tests/cn-provider.spec.ts`。
 - 删除 `tests/card-enterprise-panel.spec.tsx`、`tests/enterprise-provider.spec.ts`。
 
-### 5.3 4.20.2：文档已就位，尚未提交（下一个要发的版本）
+### 5.3 4.20.2：已提交、已 tag、已推 origin、Release 已建（挂 1 个 `.tgz`）
 
-4.20.2 **只做一件事：把分发方式从 npm 改成 GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**。本轮文档改动只碰三个文件：
+4.20.2 **只做一件事：把分发方式从 npm 改成 GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**。除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动，所以 §4 那组数字仍然适用。
 
 ```text
-CHANGELOG.md                    （顶部新增 4.20.2 段）
-docs/RELEASE_NOTES_v4.20.2.md   （新增）
-docs/HANDOFF.md                 （本文件）
+branch  main
+commit  eab1a23  chore: 4.20.2 — 分发方式改为 GitHub Release 的 tgz 附件，不再发 npm
+diff    12 files changed, 350 insertions(+), 146 deletions(-)
+tag     v4.20.2（annotated，tag 对象 f6cf644 → commit eab1a23），已推送
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.2（release id 488730556，非 draft、非 prerelease）
+asset   dsh-trae-connect-4.20.2.tgz（asset id 904204597，1,078,844 B）
 ```
 
-- **无功能代码改动**：`src/`（除版本常量）与 `tests/` 一个字没动，所以 4.20.1 那次实测的数字仍然有效（§4）。
-- **版本号已在工作区 bump 到 4.20.2**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 同步改过（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）；这两个文件随发版提交一起进仓库（见 §7.2）。
-- **同批还有两处为同一次决定服务的改动**（都在工作区，未提交）：双语 README 的安装章节与顶部徽章已从 npm 改成「不发布到 npm registry」的三条装法（GitHub Release 的 tgz 附件 / Git 仓库 / 本机 `link:` 源码树）。它们随发版提交一起进仓库。
-- **尚未提交、尚未打 tag**：本轮**不 commit、不 push**（按维护者的要求）。
-- 4.20.0 与 4.20.1 的 Release 是 **0 附件**（历史如此）；**从 4.20.2 起每个 Release 挂 1 个 `.tgz`**。
+本次提交的文件：
+
+```text
+AGENTS.md                     （第四节：本 fork 不发 npm + 三条不能忘）
+CHANGELOG.md                  （顶部新增 4.20.2 段）
+README.en.md                  （安装章节与顶部徽章改成 Release / Git 仓库）
+README.md                     （同上）
+RELEASING.md                  （九步 → 八步，删 npm publish / 2FA / registry 校验）
+docs/HANDOFF.md               （本文件）
+docs/RELEASE_EXPERIENCE.md    （头部说明 npm 已是历史记录）
+docs/RELEASE_NOTES_v4.20.2.md （新增，对外发布说明）
+docs/WINDOWS_VERIFY_GUIDE.md （安装步骤补 Release 附件这一条）
+package.json                  （version → 4.20.2）
+scripts/verify-release.mjs    （过时的 npm 流程引用改成 --skip-npm 的说明）
+src/version.ts                （PLUGIN_VERSION → 4.20.2）
+```
+
+### 5.4 三个 Release 的 `.tgz` 附件：与 tag 逐字节一致
+
+**为什么附件要重打一遍。** 本机 `core.autocrlf=true`、仓库没有 `.gitattributes`：工作区/checkout 出来的文本文件是 **CRLF**，git 里存的 blob 是 **LF**。第一版附件是从工作区直接 `npm pack` 打的，于是包里的 8 个文本文件（README.md / README.en.md / CHANGELOG.md / LICENSE / THIRD_PARTY_NOTICES.md / cordis.patch.yml / screenshots.json / scripts/verify-windows.mjs）是 CRLF，与 tag 的 blob **逐字节不同**——内容等价，但「线上那份包 == tag 指向的源码」这句话当时不成立。
+
+**正确的打法（LF 干净树）。**
+
+```text
+git -c core.autocrlf=false archive --format=zip -o <src>.zip v<v>   # 取 blob 原样（LF）
+Expand-Archive <src>.zip -DestinationPath <src>
+cmd /c mklink /J <src>\node_modules "<repo>\node_modules"             # 复用依赖，不重新装
+cd <src> && pnpm run build && npm pack --pack-destination <out>        # 只触发 prepack
+```
+
+**核验办法（三个版本各做一遍，全部通过）。** 取原始 blob 时**不要用 PowerShell 的重定向**（会改字节），用 `cmd /c "git cat-file blob v<v>:<path> > out.bin"`：
+
+```text
+v4.20.0  下载包 == 本地包 sha256 一致；14/14 随包文件 == tag blob；4/4 lib/ == 同源重建
+v4.20.1  同上
+v4.20.2  同上（每个包 18 个文件）
+```
+
+- `node scripts/verify-release.mjs --skip-npm` → exit 0（tag 存在、tag 的 package.json 是 4.20.2、工作树干净）。**注意**：`--skip-npm` 会跳过脚本第 4/5 节（从 registry 下载 tarball 逐文件比对、lib/ 重建比对）——那两节是 registry 取包逻辑，本 fork 只能用上面手工做法补。
+- GitHub 不允许同名资产覆盖，替换资产的动作是 **先 DELETE 旧资产、再上传新文件**（`DELETE /repos/{owner}/{repo}/releases/assets/{id}` → 204，再 POST 到 `upload_url` → 201）。
+- **构建时不要在 B 副本的工作区里跑**：`DSH NEXT` 进程正在跑，插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程）。上面的做法把构建放在隔离副本里做，正是为了避开这件事。**工作区当前的 `lib/` 仍是 4.20.1 的产物**——想在界面上看到 4.20.2，得在维护者确认可以重启 DSH 之后再重建。
 
 ## 6. DSH Desktop 接入状态
 
@@ -263,30 +302,33 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 - 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。4.20.1 改了卡片 UI（撤掉页签行、开关搬进「能力」栏），不重新 build + 重启就看不到新界面。
 - 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
+- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。因此本轮**没有在工作区重建 `lib/`**（工作区的 `lib/` 仍是 4.20.1 的产物）——重建会让宿主重新 import 客户端 bundle，2026-10-24 曾连崩三次渲染进程。要在界面上看到 4.20.2，需维护者确认可以重启后再 `pnpm run build` + 重启 DSH。
 
 ## 7. 下一步
 
-### 7.1 4.20.1 的发布清单（只剩最后一步）
+### 7.1 4.20.1 的发布清单（已完成）
 
 - ① **一次提交**：版本号（4.20.1）+ CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交。✅ 已做（`896ac9e`）
 - ② **打 tag** `v4.20.1`（annotated，指向 ① 那个提交）。✅ 已做（tag 对象 `b4207a5`）
 - ③ **push**：`git push origin main` 与 `git push origin v4.20.1`——只推 `origin`（`upstream` 是只读的，push 会被拒）。✅ 已做
-- ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾，附件不加（历史 Release 均为 0 附件，包在 npm 上）。✅ 已做（release id 487769996）
+- ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾。✅ 已做（release id 487769996）。**该版的 `.tgz` 附件是 2026-12-19 补挂的**（当时随 §1.1 的决定一起改口径，见 §5.4）
 - ⑤ **`npm publish` —— ❌ 取消**。本 fork 已决定不再发 npm（见 §1.1）：这个包名从来没有进过 registry，4.20.0 / 4.20.1 也从未真正发到 npm 上，所以**没有「要补发的包」**，也没有 `npm publish` 这一步。4.20.1 的分发物就是它的 GitHub Release。
 
 发包前的清单已跑通（exit 0）：包名 `dsh-trae-connect@4.20.1`、**18 个文件**，清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**从 4.20.2 起这份清单就是 `.tgz` 附件的内容**（附件照它打），**不再走 npm registry**（见 §1.1）。
 
-### 7.2 4.20.2 的发布清单（下一步：走 GitHub Release 附件，不发 npm）
+### 7.2 4.20.2 的发布清单（已完成：走 GitHub Release 附件，不发 npm）
 
-按 §1.1 的决定，4.20.2 **不发 npm**，成品是 GitHub Release 上挂着的那个 `.tgz`。《RELEASING.md》的九步在这里改写成下面这串：
+按 §1.1 的决定，4.20.2 **不发 npm**，成品是 GitHub Release 上挂着的那个 `.tgz`。《RELEASING.md》的八步在这里对应下面这串（**全部已执行**）：
 
-- ① **确认代码 / 测试 / 版权**：4.20.2 无代码改动，§4 那组数字仍然成立；仍要跑一遍 `pnpm run check` 与 `pnpm run verify:privacy`（OCR 行必须是 OK）。发布核验走 `node scripts/verify-release.mjs --skip-npm`（本 fork 不发 npm，核验一律带 `--skip-npm`）。⏳ **待执行**
-- ② **改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.2**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。✅ 已做（工作区已 bump，**未提交**，随 ④ 的发版提交一起进仓库）
+- ① **确认代码 / 测试 / 版权**：4.20.2 无代码改动，§4 那组数字仍然成立；仍要跑一遍 `pnpm run check` 与 `pnpm run verify:privacy`（OCR 行必须是 OK）。发布核验走 `node scripts/verify-release.mjs --skip-npm`（本 fork 不发 npm，核验一律带 `--skip-npm`）。✅ 已做（typecheck exit 0；132 文件 / 1690 例全过；隐私门禁 17 checks 全 OK、无 skip）
+- ② **改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.2**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。✅ 已做（随 ④ 的发版提交进仓库）
 - ③ **CHANGELOG 定稿日期**：4.20.2 段已写好（`## 4.20.2 (2026-12-19)`），日期要在打 tag 之前就是实际发布日期。✅ 已写
-- ④ **一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.2`——只推 `origin`（`upstream` 是只读的，push 会被拒）。⏳ **待执行**（tag 一旦推送就不得移动）
-- ⑤ **打 `.tgz` 附件**：`npm pack` 产出 `dsh-trae-connect-4.20.2.tgz`（清单照 4.20.1 那次跑通的结果：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。⏳ **待执行**
-- ⑥ **建 GitHub Release `v4.20.2`**：tag 先推、Release 后建；正文用 `docs/RELEASE_NOTES_v4.20.2.md`（或 `CHANGELOG.md` 的 4.20.2 段），draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**（4.20.0 / 4.20.1 的 Release 是 0 附件，从本版起每个 Release 挂 1 个）。本机**没有 `gh` CLI**，走 GitHub API 或网页手工建。⏳ **待执行**
-- ⑦ **验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。⏳ **待执行**
+- ④ **一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.2`——只推 `origin`（`upstream` 是只读的，push 会被拒）。✅ 已做（commit `eab1a23`，tag 对象 `f6cf644`；tag 一旦推送就不得移动）
+- ⑤ **打 `.tgz` 附件**：从 **LF 干净树**（`git -c core.autocrlf=false archive` 展开）里 `pnpm run build` + `npm pack`，产出 `dsh-trae-connect-4.20.2.tgz`（18 个文件：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。✅ 已做（1,078,844 B）
+- ⑥ **建 GitHub Release `v4.20.2`**：tag 先推、Release 后建；正文用 `docs/RELEASE_NOTES_v4.20.2.md`（或 `CHANGELOG.md` 的 4.20.2 段），draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**。本机**没有 `gh` CLI**，走 GitHub API。✅ 已做（release id 488730556，asset id 904204597）
+- ⑦ **验证附件**：下载线上那个 `.tgz`，与本地包比 sha256；再把包内 14 个随包文件与 `git cat-file blob v4.20.2:<path>` 逐字节比、4 个 `lib/` 与同源重建逐字节比。✅ 已做（三项全一致，见 §5.4）
+- ⑧ **发布核验**：`node scripts/verify-release.mjs --skip-npm`。✅ 已做（exit 0）
+- ⑨ **验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。⏳ **待执行**（要维护者配合重启 DSH）
 
 > **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`（`node scripts/verify-release.mjs --skip-npm`）。本机 `npm whoami` 是 E401（未登录），对本流程无影响。
 
@@ -312,12 +354,13 @@ dsh plugin --profile desktop add <仓库绝对路径>
 ## 9. 文档索引
 
 - `DEVELOPMENT.md`
-- `RELEASING.md`（发布流程，九步）、`AGENTS.md` / `SECURITY.md`（隐私与验证守则）
+- `RELEASING.md`（发布流程，**八步**：不发 npm，产物是 Release 上的 `.tgz`）、`AGENTS.md` / `SECURITY.md`（隐私与验证守则）
 - `docs/ANALYSIS.md`、`docs/ANALYSIS_CONCLUSION.md`
 - `docs/PROTOCOL_EVIDENCE.md`、`docs/ARCHITECTURE_DECISION.md`、`docs/SOLO_ROUTE_DECISION.md`
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
 - `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
 - `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）
+- `docs/HANDOFF.md`（本文件；§5.4 记了「附件与 tag 逐字节一致」的做法与核验）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`
