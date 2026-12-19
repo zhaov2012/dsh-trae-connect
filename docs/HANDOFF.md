@@ -1,8 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前版本 **4.20.1**：**开发与验证已完成，待发布**——发布清单在 §7。
-> 上一版 4.20.0 的 tag 与 GitHub Release 已落地，但新包名 `dsh-trae-connect` 在 npm 上还不存在（`npm view dsh-trae-connect versions` 返回 404），所以 4.20.0 与 4.20.1 都还没真正发出去。
+> 当前版本 **4.20.1**：**已提交、已打 tag、已推 origin、GitHub Release 已建**——只差 `npm publish`（必须交回维护者本人跑，见 §7.1）。
+> 新包名 `dsh-trae-connect` 在 npm 上仍不存在（`npm view dsh-trae-connect versions` 返回 404），所以 4.20.0 与 4.20.1 都还没真正发到 npm 上。
 
 ## 0. 仓库在哪（先看这条）
 
@@ -31,7 +31,7 @@
 
 版本 `4.20.1`（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 都是 4.20.1，`tests/version.spec.ts` 把两者钉在一起），只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 已 tag、已推 origin、GitHub Release 已建；npm 上还没有这个包（404）；4.20.1 的代码与验证已完成，尚未提交、尚未打 tag。**
+发布状态一句话：**4.20.0 与 4.20.1 都已 tag、已推 origin、GitHub Release 已建；npm 上还没有这个包（404）；剩下的只有 `npm publish`（交回维护者本人跑）。**
 
 ```text
 DSH PiAiAdapter
@@ -160,9 +160,19 @@ release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.0（非
 - **npm 上还没有这个包**：`npm view dsh-trae-connect versions` 返回 404——新包名一次都没发过。（npm 上**旧包名** `dsh-connect-trae` 的 latest 是 4.19.23，那条线到此为止；本 fork 从 4.20.0 起换名，4.20.0 与 4.20.1 都要以 `dsh-trae-connect` 这个名字发出去。）
 - **与上游的版本线**：本 fork 的基线是上游 **4.19.21**；上游 **4.19.22 / 4.19.23 有意不合入**（上游同期改的是同一片区域/用量代码，合并会大面积冲突，宁可整片重来也不发半合状态）。这段关系写在 `CHANGELOG.md` 的 **4.20.0 段**（`### 与上游的版本关系：基线是 4.19.21，上游 4.19.22 / 4.19.23 未并入`）。4.20.1 没有并入任何新的上游版本。
 
-### 5.2 4.20.1：代码与验证完成，**尚未提交**
+### 5.2 4.20.1：已提交、已 tag、已推 origin、Release 已建（npm 未发）
 
-`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 已改成 4.20.1，`CHANGELOG.md` 已有 `## 4.20.1 (2026-12-18)` 一节，对外发布说明是新加的 `docs/RELEASE_NOTES_v4.20.1.md`；**其余改动还全在工作区**，HEAD 仍停在 `ec582f1`（`docs: HANDOFF 补记 4.20.0 发版落地状态`），提交之后这条提交就是第 461 个。工作区改动清单（`git status --short` 口径）：
+4.20.1 的发版提交是在 §4 的数字全部实测通过之后才落地的（提交前工作区已 `git add -A`）：
+
+```text
+branch  main
+commit  896ac9e  fix: 撤掉只剩一个选项的区域页签行（开关搬到「能力」栏）+ 修卡片乱码 + 重出三张产品图
+diff    22 files changed, 519 insertions(+), 276 deletions(-)
+tag     v4.20.1（annotated，tag 对象 b4207a5 → commit 896ac9e），已推送
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.1（非 draft、非 prerelease、0 附件）
+```
+
+本次提交包含的文件（`git status --short` 口径）：
 
 ```text
 CHANGELOG.md
@@ -192,6 +202,7 @@ tools/section-shot.tsx
 - `src/version.ts` 是版本常量（`PLUGIN_VERSION`），`tests/version.spec.ts` 把它钉在 `package.json` 上——版本号只改 `package.json` 会让这条测试红。
 - 仓库级 git 身份已改成 fork 属主的 GitHub 身份（用户名 `abner`，邮箱用 GitHub 的 noreply 形式；原为上游作者的本机身份）——发版提交要归属 fork 属主。
 - 发版走的是《RELEASING.md》的九步：版本号 + CHANGELOG + README 合并进**同一个提交**，tag 指向该提交，tag 推送后不得移动，Release 在 tag 之后创建。
+- GitHub Release 是用 GitHub API 建的（`POST /repos/zhaov2012/dsh-trae-connect/releases`，凭据从 `git credential fill` 读进内存、从不落盘不打印），本机**没有 `gh` CLI**。
 
 同步 A → B 时搬过去的 CN-only 改造（2026-12-18）：
 
@@ -219,13 +230,13 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 ## 7. 下一步
 
-### 7.1 4.20.1 的发布清单（还没做，按顺序）
+### 7.1 4.20.1 的发布清单（只剩最后一步）
 
-- ① **一次提交**：版本号（4.20.1）+ CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交。
-- ② **打 tag** `v4.20.1`（annotated，指向 ① 那个提交）。
-- ③ **push**：`git push origin main` 与 `git push origin v4.20.1`——只推 `origin`（`upstream` 是只读的，push 会被拒）。
-- ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾，附件不加（历史 Release 均为 0 附件，包在 npm 上）。
-- ⑤ **`npm publish` —— 必须交回维护者本人跑**：本机 `npm whoami` 是 **E401**（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者执行（2FA 授权窗口很短，转述链路赶不上）。发布后用 `npm view dsh-trae-connect versions` 确认 4.20.1 出现，再跑 `node scripts/verify-release.mjs`（不带 `--skip-npm`）做线上包与 tag 的逐文件比对。
+- ① **一次提交**：版本号（4.20.1）+ CHANGELOG + README（双语）合并进**同一个提交**，tag 指向该提交。✅ 已做（`896ac9e`）
+- ② **打 tag** `v4.20.1`（annotated，指向 ① 那个提交）。✅ 已做（tag 对象 `b4207a5`）
+- ③ **push**：`git push origin main` 与 `git push origin v4.20.1`——只推 `origin`（`upstream` 是只读的，push 会被拒）。✅ 已做
+- ④ **建 GitHub Release `v4.20.1`**：本机**没有 `gh` CLI**，只能走 GitHub API 或网页手工建。tag 先推、Release 后建；正文复用 `CHANGELOG.md` 的 4.20.1 段或 `docs/RELEASE_NOTES_v4.20.1.md`，draft / prerelease 都不勾，附件不加（历史 Release 均为 0 附件，包在 npm 上）。✅ 已做（release id 487769996）
+- ⑤ **`npm publish` —— 必须交回维护者本人跑**：本机 `npm whoami` 是 **E401**（未登录），且 AGENTS.md 规定 `npm login` / `npm publish` 由维护者执行（2FA 授权窗口很短，转述链路赶不上）。发布后用 `npm view dsh-trae-connect versions` 确认 4.20.1 出现，再跑 `node scripts/verify-release.mjs`（不带 `--skip-npm`）做线上包与 tag 的逐文件比对。⏳ **待维护者执行**
 
 发包前的清单已跑通（exit 0）：包名 `dsh-trae-connect@4.20.1`、**18 个文件**，清单里没有 `tests/`，`scripts/verify-windows.mjs` 有意随包。**包名 `dsh-trae-connect` 在 npm 上尚不存在（E404），发布后用 `npm view dsh-trae-connect versions` 确认，不要拿 tarball 能否下载当判据。**
 
