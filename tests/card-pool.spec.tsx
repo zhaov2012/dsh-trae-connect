@@ -176,8 +176,11 @@ function ghostPool(overrides: PoolOverride = {}): TraeWebPool {
 
 
 /** `<AccountPool>` for a fixture, as an element (so a test can measure the DOM). */
-function renderPoolAndReturn(pool: TraeWebPool, scope: unknown, deviceClaimed = false): ReactElement {
-  return <AccountPool panel="cn" pool={pool} models={MODELS} t={t} settingsScope={scope as never} deviceClaimed={deviceClaimed} />
+function renderPoolAndReturn(pool: TraeWebPool, scope: unknown): ReactElement {
+  // No `deviceClaimed` prop: the pool row reads the day's device budget from
+  // the POOL's own projection (`accounts[].deviceCheckedIn`), never from the
+  // roster read — see docs/HANDOFF.md:107.
+  return <AccountPool panel="cn" pool={pool} models={MODELS} t={t} settingsScope={scope as never} />
 }
 
 /**
@@ -335,26 +338,26 @@ describe('the batch check-in action', () => {
    */
   it('offers no batch button at all', () => {
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
-    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope, false))
+    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope))
     expect(screen.queryByRole('button', { name: 'row.poolCheckinAll' })).toBeNull()
     expect(screen.queryByText('row.poolCheckingIn')).toBeNull()
   })
 
   it('does not explain a device limit for a button that is gone', () => {
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
-    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope, true))
+    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope))
     expect(screen.queryByText('row.poolActionNoteCheckinDevice')).toBeNull()
   })
 
   it('names a missing free model as the reason tests cannot run', () => {
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
-    render(renderPoolAndReturn(basePool({ checkinSupported: true, targetModelSource: 'none' }), scope, false))
+    render(renderPoolAndReturn(basePool({ checkinSupported: true, targetModelSource: 'none' }), scope))
     expect(screen.getByText('row.poolActionNoteTestNone')).toBeTruthy()
   })
 
   it('asks for members before offering a batch run', () => {
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: [] }))
-    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope, false))
+    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope))
     expect(screen.getByText('row.poolActionNoteNoMembers')).toBeTruthy()
   })
 
@@ -362,7 +365,7 @@ describe('the batch check-in action', () => {
     // The one claim path that survives: an account that can still claim gets a
     // working button in the roster table below the pool block.
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
-    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope, false))
+    render(renderPoolAndReturn(basePool({ checkinSupported: true }), scope))
     expect(screen.queryByRole('button', { name: 'row.poolCheckinAll' })).toBeNull()
   })
 })
@@ -1698,17 +1701,36 @@ describe('a refused pool test', () => {
 describe('no test model must not disable check-in or delete (issue #114)', () => {
   it('disables only Test when the panel has no free model', () => {
     const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
+    // The pool row's claim comes from the POOL's own read now (docs/HANDOFF.md:107),
+    // so the fixture has to SAY that this account offers a check-in today, and
+    // what it is worth.
+    const pool = basePool({
+      checkinSupported: true,
+      deleteSupported: true,
+      targetModelSource: 'none',
+      accounts: [{
+        accountId: 'acc-a',
+        accountName: 'AccA',
+        generalAvailable: 30,
+        workAvailable: 500,
+        current: true,
+        member: true,
+        reachable: true,
+        checkedInToday: false,
+        checkinEnabled: true,
+        checkinCredits: 100,
+      }],
+    })
     render(<AccountPool
       panel="cn"
-      pool={basePool({ checkinSupported: true, deleteSupported: true, targetModelSource: 'none' })}
+      pool={pool}
       models={MODELS}
       t={t}
       settingsScope={scope}
-      claims={{ 'acc-a': { label: '签到 +100', disabled: false, busy: false, claimable: true, title: '每日 100 积分' } }}
       onClaim={() => {}}
     />)
     const row = poolRow('AccA')
-    expect((within(row).getByRole('button', { name: '签到 +100' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(row).getByRole('button', { name: 'row.checkinClaimWith:{"reward":"100"}' }) as HTMLButtonElement).disabled).toBe(false)
     expect((within(row).getByRole('button', { name: 'row.poolRowDeleteAria:{"accountName":"AccA"}' }) as HTMLButtonElement).disabled).toBe(false)
     expect((within(row).getByRole('button', { name: 'row.poolRowTest' }) as HTMLButtonElement).disabled).toBe(true)
   })

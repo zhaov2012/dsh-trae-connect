@@ -67,13 +67,13 @@ export function httpFailureOf(error: unknown): TraeHttpFailure {
 }
 
 /**
- * The store's own wording for "this credential is dead and only a new sign-in
- * can fix it".
+ * The store's own wording for "this machine has no usable credential left".
  *
- * `resolveCredentialOf()` swallows a failed refresh and hands back the stale
- * credential, so a dead credential always reaches the upstream — but when the
- * refresh token itself is gone, the store says so in words instead of asking
- * the upstream at all ("access token expired … sign in again").
+ * `refreshNow()` raises it locally when it cannot hand back a working access
+ * token: there is nothing to refresh with, or the refresh failed, while the
+ * stored access token has expired (`src/auth.ts`). The request that needed the
+ * credential is then never put to the upstream — the verdict is reached on
+ * this machine, before anything leaves it.
  */
 const CREDENTIAL_REJECTED_PATTERN = /access token expired|refresh token is invalid|sign in again/i
 
@@ -83,16 +83,17 @@ const CREDENTIAL_REJECTED_PATTERN = /access token expired|refresh token is inval
  *
  * Two shapes count, and both are needed:
  *
- *  - the upstream's verdict — a 401/403 from Trae says the credential itself
- *    was refused (`src/usage.ts` raises `TraeHttpError` on every non-OK
- *    answer), and it is the only verdict the upstream can give;
- *  - the store's own verdict — the wording above, raised when the refresh
- *    token is gone and the upstream was never asked, so a rejected credential
- *    that never leaves the machine is still recognised as one.
+ *  - the upstream's verdict — a 401/403 from Trae says the credential it was
+ *    given was refused (`src/usage.ts` raises `TraeHttpError` on every non-OK
+ *    answer). This is the common path: a stale credential survived the
+ *    refresh, went out anyway, and came back refused;
+ *  - the store's own verdict — the wording above, raised when this machine has
+ *    no usable credential left, so the request never reached the upstream.
  *
- * A 5xx or a network failure is deliberately NOT one of them: those are
- * transient, and telling the user to sign in again would send them to a login
- * that changes nothing. The upstream's HTTP messages are a fixed format
+ * A 5xx or a network failure is deliberately NOT one of them: a refused
+ * credential and a temporarily failing upstream are different situations, and
+ * telling the user to sign in again for the second sends them to a login that
+ * changes nothing. The upstream's HTTP messages are a fixed format
  * ("Trae usage endpoint … returned HTTP 500"), so they never read as the
  * store's wording — the two verdicts cannot be confused.
  */

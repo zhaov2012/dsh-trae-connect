@@ -276,6 +276,60 @@ describe('traeWebPool', () => {
     expect(pool.accounts.every(row => row.current === false)).toBe(true)
   })
 
+  it('carries the check-in facts ON the row, so the button needs no second read', async () => {
+    // The row used to carry the account's TEXT from the pool projection while
+    // its BUTTON came from the roster's own per-account read — two reads of one
+    // fact, free to disagree. The pool's own read now carries both facts, so
+    // the client can decide from the row alone.
+    const pool = await docOf(deps({
+      checkinState: async () => ({
+        [A]: { checkedIn: false, deviceCheckedIn: false, enabled: true, credits: 300 },
+        [B]: { checkedIn: true, deviceCheckedIn: true, enabled: true },
+      }),
+    }))
+    const row = pool.accounts.find(candidate => candidate.accountId === A)
+    expect(row?.checkinEnabled).toBe(true)
+    expect(row?.checkinCredits).toBe(300)
+  })
+
+  it('leaves the reward ABSENT when the upstream named no figure', async () => {
+    // "0 credits" tells the user a check-in is worth nothing; an absent figure
+    // tells the truth that nobody measured it. The two are different claims,
+    // and only one of them is the user's to act on.
+    const pool = await docOf(deps({
+      checkinState: async () => ({
+        [A]: { checkedIn: false, deviceCheckedIn: false, enabled: true },
+        [B]: { checkedIn: true, deviceCheckedIn: true, enabled: true, credits: 0 },
+      }),
+    }))
+    const unnamed = pool.accounts.find(candidate => candidate.accountId === A)
+    expect(unnamed?.checkinEnabled).toBe(true)
+    expect(unnamed?.checkinCredits).toBeUndefined()
+    expect('checkinCredits' in (unnamed ?? {})).toBe(false)
+    // A reported zero IS a figure, though: it must not be rounded away.
+    const zero = pool.accounts.find(candidate => candidate.accountId === B)
+    expect(zero?.checkinCredits).toBe(0)
+  })
+
+  it('leaves the check-in facts absent on a row that could not be read', async () => {
+    // A failed read is a REASON, not a figure: the row says why it has none and
+    // claims nothing about the day. `enabled` especially: a row that failed to
+    // read must not answer the button's question.
+    const pool = await docOf(deps({
+      checkinState: async () => ({
+        [A]: { error: 'Trae usage endpoint returned HTTP 500' },
+        [B]: { checkedIn: false, deviceCheckedIn: false, enabled: true, credits: 200 },
+      }),
+    }))
+    const failed = pool.accounts.find(candidate => candidate.accountId === A)
+    expect(failed?.checkinEnabled).toBeUndefined()
+    expect(failed?.checkinCredits).toBeUndefined()
+    expect(failed?.checkinError).toContain('HTTP 500')
+    const read = pool.accounts.find(candidate => candidate.accountId === B)
+    expect(read?.checkinEnabled).toBe(true)
+    expect(read?.checkinCredits).toBe(200)
+  })
+
   it('projects the General bucket, which is what a SOLO chat can actually spend', async () => {
     const pool = await docOf(deps({
       members: async () => [

@@ -101,6 +101,22 @@ describe('TraeUsageClient', () => {
     expect(status).not.toHaveProperty('extraCredits')
   })
 
+  it('omits credits when the upstream named no figure', async () => {
+    // The reward figure is what the row's button is judged by, so "the upstream
+    // named none" must not be rounded to zero: zero says there is nothing to
+    // claim, while an absent figure says nobody measured it.
+    const { client } = makeClient(() => ({ checked_in: false, enable: true }))
+    const status = await client.checkinStatus()
+    expect(status.credits).toBeUndefined()
+    expect(status).not.toHaveProperty('credits')
+  })
+
+  it('keeps a reported zero, because zero is a figure the upstream did name', async () => {
+    const { client } = makeClient(() => ({ checked_in: false, credits: 0, enable: true }))
+    const status = await client.checkinStatus()
+    expect(status.credits).toBe(0)
+  })
+
   it('claims the daily check-in with the installation device id', async () => {
     // The claim is refused with business code 9004 unless `x-device-id` is
     // present (verified against the live endpoint 2026-09-24), so the header

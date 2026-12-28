@@ -232,7 +232,9 @@ async function checkinOne(
   // exists, so there is genuinely nothing to send. `didCheckedIn` is NOT used as a
   // skip — it keys on the device, and a `true` here for one account does not mean
   // another account has been paid (measured: it is per `x-device-id`).
-  if (status.checkedIn) return { ...base, status: 'already', credit: status.credits }
+  // `credit` stays ABSENT when the upstream named no figure: "no number" and
+  // "zero" are different claims, and the row already models the difference.
+  if (status.checkedIn) return { ...base, status: 'already', ...(status.credits === undefined ? {} : { credit: status.credits }) }
   if (status.didCheckedIn) {
     // This device is accounted for but this account's own reward does not exist.
     // Still attempt the claim: the upstream is the authority on whether this
@@ -241,7 +243,7 @@ async function checkinOne(
   }
   try {
     const claim = await claimWithBusyRetry(credential, deps)
-    if (claim.claimed) return { ...base, status: 'claimed', credit: status.credits, ...nonEmpty(claim.message) }
+    if (claim.claimed) return { ...base, status: 'claimed', ...(status.credits === undefined ? {} : { credit: status.credits }), ...nonEmpty(claim.message) }
     if (claim.code === CHECKIN_DEVICE_ALREADY_CLAIMED) {
       return { ...base, status: 'device-already', message: claim.message }
     }

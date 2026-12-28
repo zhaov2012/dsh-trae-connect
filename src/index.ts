@@ -66,6 +66,7 @@ import { TraeDelegatingUpstreamClient } from './delegating-upstream.ts'
 import { MAX_PROBE_INPUT_TOKENS, probeBody, probeModelsSequentially, probeOneModel } from './model-probe.ts'
 import { TraeUsageClient } from './usage.ts'
 import { registerTraeUsageRoute, safeMessage, toCheckin, toCredits, type TraePoolCheckinState, type TraePoolDeps } from './web-status.ts'
+import { recordPoolCheckinFailure, recordPoolCheckinSuccess, type PoolCheckinCache } from './pool-checkin.ts'
 import { isCredentialRejected } from './failure.ts'
 import type { TraePoolPreferences, TraeRefreshIntervalMinutes } from './status-paths.ts'
 import { poolAutoSelectionEnabled, billableMembers, effectiveMembersOf, pickAccount, poolCreditsOf, poolKeyOfPanel, rankPool, resolveTargetModel } from './account-pool.ts'
@@ -602,7 +603,7 @@ const regionStateConfig = z.object({
   // is a fixed minimal chat — offering a size selector here would promise a
   // measurement the probe does not make.
   pool: z.object({
-    autoSelect: z.boolean().default(true).description('自动选择账号并在失败时换号。关闭后只使用已绑定账号，可在输入框工具栏手动切换。'),
+    autoSelect: z.boolean().default(true).description('自动选择账号并在失败时换号。关闭后只使用已绑定账号，可在账号池卡片顶部的账号下拉框切换。'),
     autoCheckin: z.boolean().default(false).description('每日自动签到：仅国内个人账号，遵守设备每日奖励限制。'),
     enabled: z.boolean().default(false).description('账号池：打开后本面板由池中可用账号轮流计费（关闭时按下面的绑定账号）'),
     targetModelId: z.string().default('').description('账号池测速使用的模型 id（留空 = 自动选择免费模型）'),
@@ -1349,19 +1350,41 @@ export function apply(ctx: Context, config: Config): void {
           })()
         // CN accounts carry check-in + balances, settled independently so one
         // failure does not take the whole row down.
-        const [snapshot, checkin] = await Promise.allSettled([client.snapshot(), client.checkinStatus()])
+        const [snapshot, checkin] = await Promise.allSettled([
+          client.snapshot(),
+          // The SAME measurement the pool's column uses. Both readers ask the
+          // upstream's `checkin_credits/status`, so they must not each pay for
+          // it — and they must not disagree: a row that says 读取失败 next to a
+          // live 签到 button is exactly what two independent reads of one fact
+          // produce.
+          checkinStateOfAccount(panel, accountId, () => client.checkinStatus()),
+        ])
         if (snapshot.status === 'fulfilled') state.credits = toCredits(snapshot.value)
-        if (checkin.status === 'fulfilled') {
-          state.checkin = toCheckin(checkin.value)
+        if (checkin.status === 'rejected') {
+          // Unreachable in practice: the shared measurement turns a failed read
+          // into a REASON rather than a rejection. Kept so that a future change
+          // which does throw still leaves the row explaining itself.
+          state.checkinError = safeMessage(checkin.reason)
+          if (isCredentialRejected(checkin.reason)) state.signInRequired = true
+        } else if (checkin.value.error === undefined) {
+          state.checkin = toCheckin({
+            checkedIn: checkin.value.checkedIn ?? false,
+            // The card's field is a number, so an upstream that named no figure
+            // is rounded here; the pool's own row keeps the absence.
+            ...checkin.value.credits === undefined ? {} : { credits: checkin.value.credits },
+            didCheckedIn: checkin.value.deviceCheckedIn ?? false,
+            enabled: checkin.value.enabled ?? false,
+            ...checkin.value.extraCredits === undefined ? {} : { extraCredits: checkin.value.extraCredits },
+          })
         } else {
           // A failed read is a REASON, not a figure: the row keeps its place in
           // the table and says why it has no check-in. Without this the client
           // saw `checkin === undefined` and rendered a greyed-out 签到 button
           // that never explained itself.
-          state.checkinError = safeMessage(checkin.reason)
+          state.checkinError = checkin.value.error
           // Only a refused credential asks the user to sign in again; a 500 or
           // a timeout is transient and a re-sign-in would change nothing.
-          if (isCredentialRejected(checkin.reason)) state.signInRequired = true
+          if (checkin.value.signInRequired === true) state.signInRequired = true
         }
         return state
       },
@@ -1381,7 +1404,13 @@ export function apply(ctx: Context, config: Config): void {
             })
           })()
         const claim = await client.claimCheckin()
+        // The claim just changed the fact the pool's column shows, so the stale
+        // measurement goes first: a failed re-read then leaves the next
+        // document to measure again rather than replaying 未签到 for an account
+        // that has just been paid.
+        delete checkinStateCache[panel][accountId]
         const checkin = await client.checkinStatus()
+        recordPoolCheckinSuccess(checkinStateCache[panel], accountId, poolCheckinStateOf(checkin), Date.now())
         return { claim, checkin }
       },
       discoverModels: async (signal?: AbortSignal): Promise<readonly TraeModelInfo[]> => {
@@ -1646,7 +1675,7 @@ export function apply(ctx: Context, config: Config): void {
    * as stale truth, so a document never claims "already checked in" off yesterday's
    * measurement. A cold cache means "not read", which the card renders as unknown.
    */
-  const checkinStateCache: Record<TraePanel, Record<string, { state: TraePoolCheckinState; atMs: number }>> = {
+  const checkinStateCache: Record<TraePanel, PoolCheckinCache> = {
     cn: {},
   }
 
@@ -1739,6 +1768,72 @@ export function apply(ctx: Context, config: Config): void {
       state[accountId] = entry.state
     }
     return state
+  }
+
+  /**
+   * The pool's row shape for one measured check-in status.
+   *
+   * The reward figures are carried AS REPORTED: an upstream that names no
+   * number leaves the field ABSENT instead of being rounded to zero, because
+   * "nothing to claim" and "nobody measured it" are different claims and only
+   * the card's own field is allowed to round.
+   */
+  const poolCheckinStateOf = (status: TraeCheckinStatus): TraePoolCheckinState => ({
+    checkedIn: status.checkedIn,
+    deviceCheckedIn: status.didCheckedIn,
+    enabled: status.enabled,
+    ...status.credits === undefined ? {} : { credits: status.credits },
+    ...status.extraCredits === undefined ? {} : { extraCredits: status.extraCredits },
+  })
+
+  /**
+   * One account's check-in state, measured at most ONCE per cache window.
+   *
+   * The pool's column and the roster's per-account row ask the SAME upstream
+   * endpoint (`checkin_credits/status`), so they must not each pay for it: the
+   * measurement is cached per account and the second reader takes it from
+   * there. That sharing is what lets the pool's column cover the WHOLE roster
+   * — the saved members AND the local sign-ins the pool does not save — without
+   * doubling the upstream traffic.
+   *
+   * A FRESH measurement is reused as-is; a stale one is measured again, so a
+   * document never reports yesterday's 「已签到」 as today's.
+   */
+  const checkinStateOfAccount = async (
+    panel: TraePanel,
+    accountId: string,
+    measure: () => Promise<TraeCheckinStatus>,
+  ): Promise<TraePoolCheckinState> => {
+    const cached = cachedCheckinStateOf(panel)[accountId]
+    if (cached !== undefined) return cached
+    try {
+      const status = await measure()
+      const measured = poolCheckinStateOf(status)
+      recordPoolCheckinSuccess(checkinStateCache[panel], accountId, measured, Date.now())
+      return measured
+    } catch (error: unknown) {
+      // The rules live in `pool-checkin.ts` so they can be tested one by one: a
+      // REFUSED credential drops the stale measurement (a cached 已签到 for an
+      // account the upstream now refuses is a lie the card would repeat on
+      // every reload), a merely failed read keeps it, because a check-in is a
+      // fact about the DAY. Either way the failure is recorded ON the row, per
+      // account: one dead credential must not blank the column for the others.
+      const failure = recordPoolCheckinFailure(checkinStateCache[panel], accountId, error)
+      return { error: failure.error, signInRequired: failure.signInRequired }
+    }
+  }
+
+  /**
+   * The accounts this machine can still sign in to — the roster the pool table
+   * is built from.
+   *
+   * The STORE is the source: an account it no longer lists has no credential
+   * here, so there is nothing to read for it. A saved id the store does not
+   * list is a ghost, and a ghost keeps its absence.
+   */
+  const localAccountIdsOf = async (panel: TraePanel): Promise<string[]> => {
+    const choices = await stacks[panel].store.accounts().catch(() => [])
+    return choices.map(choice => choice.id)
   }
 
   /**
@@ -2005,36 +2100,40 @@ export function apply(ctx: Context, config: Config): void {
       },
       catalog: stored => poolCatalogOf(stored),
       checkinSupported: stored => regionOfPanel(stored) === 'cn',
-      checkin: async stored => checkinAllAccounts((await poolTargetsOf(stored)).filter(target => !checkinDone.includes(target.accountId)), probeDeps()),
+      checkin: async stored => {
+        const rows = await checkinAllAccounts((await poolTargetsOf(stored)).filter(target => !checkinDone.includes(target.accountId)), probeDeps())
+        // A claimed account's row must not keep the pre-claim figure: the
+        // measurement cache would otherwise replay 未签到 for the rest of the
+        // cache window, and the pool's column would contradict the batch's own
+        // report of the same day. The automatic check-in runs through this same
+        // bag, so it is covered too.
+        for (const row of rows) delete checkinStateCache[stored][row.accountId]
+        return rows
+      },
       checkinState: async stored => {
         const state = cachedCheckinStateOf(stored)
-        const nowMs = Date.now()
-        for (const target of await poolTargetsOf(stored)) {
-          const credential = await stacks[stored].store.resolveCredentialOf(target.accountId)
-          if (credential === undefined) continue
+        // EVERY account this machine can still sign in to gets today's check-in
+        // state — not only the SAVED members the batch runs on. The pool table
+        // shows all of them, and a row the user may act on but cannot read is
+        // the contradiction this column exists to remove: 读取失败 next to a
+        // live 签到 button.
+        //
+        // The measurement is the SHARED one (see `checkinStateOfAccount`), so
+        // widening the coverage does not widen the upstream traffic: this
+        // column and the roster's per-account row ask the same endpoint and
+        // share one measurement per account per cache window.
+        //
+        // A saved id the store does NOT list is a ghost: it has no credential,
+        // so there is nothing to read and the row keeps its absence.
+        await Promise.all((await localAccountIdsOf(stored)).map(async accountId => {
+          const credential = await stacks[stored].store.resolveCredentialOf(accountId)
+          if (credential === undefined) return
           const client = new TraeUsageClient({
             credential: async () => credential,
             deviceId: () => checkinDeviceIdFor(stored, credential, () => stacks[stored].identity()),
           })
-          try {
-            const status = await client.checkinStatus()
-            const measured: TraePoolCheckinState = { checkedIn: status.checkedIn, deviceCheckedIn: status.didCheckedIn, enabled: status.enabled }
-            state[target.accountId] = measured
-            // Shared with the first-paint read below: a measurement is worth the
-            // same whether somebody watched it happen or found it here.
-            checkinStateCache[stored][target.accountId] = { state: measured, atMs: nowMs }
-          } catch (error: unknown) {
-            // The stale measurement is DROPPED, not kept: the cache is what the
-            // fast first paint reads, and a cached 已签到 for an account the
-            // upstream now refuses is a lie the card would repeat on every
-            // reload.
-            delete checkinStateCache[stored][target.accountId]
-            // And the failure is recorded ON the row, so the card can say why
-            // there is no figure — and say so per account: one dead credential
-            // must not blank the column for the others.
-            state[target.accountId] = { error: safeMessage(error), signInRequired: isCredentialRejected(error) }
-          }
-        }
+          state[accountId] = await checkinStateOfAccount(stored, accountId, () => client.checkinStatus())
+        }))
         return state
       },
       cachedCheckinState: stored => cachedCheckinStateOf(stored),

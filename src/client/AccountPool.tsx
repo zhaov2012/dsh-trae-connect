@@ -15,7 +15,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import {
+  configuredAccountsOf,
   regionPoolOf,
+  regionPerAccountCheckinDeviceOf,
   nextRegionPool,
   withTraePoolAction,
   withTraePoolAccount,
@@ -32,6 +34,8 @@ import type {
   TraeWebPoolDeleteAnswer,
 } from '../status-paths.ts'
 import { poolFailureOf, poolFailureText, type PoolFailureInput } from './pool-failure.ts'
+import { checkinVerdict } from './checkin-verdict.ts'
+import { poolOverridesBinding, poolPickStateOf } from './account-switch.ts'
 import { DeleteConfirm } from './delete-confirm.tsx'
 import { writeSettingsField } from './TraeUsageCard.tsx'
 import { POOL_TEST_TIMEOUT_MS, applyTestLine, outcomeLabel, testLinesOf } from './pool-test.ts'
@@ -69,20 +73,6 @@ export interface TraePoolRowDetail {
   warnTone?: 'soon' | 'lapsed' | undefined
 }
 
-/** The daily check-in control for one row, pre-derived by the card. */
-export interface TraePoolRowClaim {
-  label: string
-  disabled: boolean
-  title?: string
-  busy: boolean
-  /**
-   * Whether the click can still do anything. False once the account is paid or
-   * this machine spent the day's claim: the row then shows the state alone,
-   * without a greyed button repeating it.
-   */
-  claimable?: boolean
-}
-
 interface AccountPoolProps {
   panel: TraePanel
   pool: TraeWebPool
@@ -117,25 +107,28 @@ interface AccountPoolProps {
   topActions?: ReactNode | undefined
   /** edition · source and the token countdown, keyed by account id. */
   details?: Readonly<Record<string, TraePoolRowDetail>> | undefined
-  /** Per-row check-in buttons, keyed by account id. */
-  claims?: Readonly<Record<string, TraePoolRowClaim>> | undefined
   /** Claim one row's check-in. */
   onClaim?: (accountId: string) => void
   /**
-   * True when THIS machine already spent today's check-in, on any account.
+   * The account whose check-in claim is in flight, if any.
    *
-   * Trae keys the daily claim to `x-device-id`, so one machine can be paid once
-   * per day: a second account is refused with 9095 no matter which row asks.
-   * The batch button therefore has to stop at the device level, not the row
-   * level — offering it invites an action that can only be refused.
+   * The ONLY thing the pool row takes from the card: a transient UI state
+   * ("领取中…"), never a measurement. Every VERDICT the row draws comes from
+   * the pool's own read — see {@link checkinVerdict} and docs/HANDOFF.md:107.
    */
-  deviceClaimed?: boolean
+  claimingAccountId?: string | undefined
   /**
-   * Bind a specific account by hand. Offered only while the pool is OFF: with it
-   * on, the Host picks who bills and a manual picker would look authoritative
-   * while changing nothing.
+   * Bind a specific account by hand.
+   *
+   * Offered while the pool is OFF **and** while it is ON — the second case is
+   * the point of this fix. The picker used to be hidden whenever the pool was
+   * enabled, on the theory that the Host picks the account then; but the Host
+   * only picks it AUTOMATICALLY, and a user who wants one particular account
+   * had no way to say so at all. The switch now takes the pool's automatic
+   * picking off first (see `./account-switch.ts`), so the picker is
+   * authoritative in both modes.
    */
-  onBind?: (accountId: string) => void
+  onBind?: (accountId: string) => void | Promise<boolean | void>
   bindingBusy?: boolean
 }
 
@@ -244,7 +237,7 @@ function ghostDeleteKey(accountId: string): string {
  */
 /** Whether one row is a saved member (dictates the in-pool tag / ghost badge). */
 
-export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, onRefresh, tools, topActions, details, claims, onClaim, deviceClaimed = false, onBind, bindingBusy }: AccountPoolProps): ReactElement | null {
+export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, onRefresh, tools, topActions, details, onClaim, claimingAccountId, onBind, bindingBusy }: AccountPoolProps): ReactElement | null {
   // Re-read saved preferences whenever the settings scope changes (a save here,
   // or a save elsewhere / a profile import). Without this the `saved` memo is
   // keyed on `settingsScope`/`pool` field PRIMITIVES, so a write that only
@@ -289,6 +282,38 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
    * hide a control whose save the Host schema would drop.
    */
   const perAccountDeviceSupported = typeof pool.perAccountCheckinDevice === 'boolean'
+
+  /**
+   * Whether each account has its OWN device budget today.
+   *
+   * The gate decides whether one account's claim blocks the others, so both
+   * surfaces have to read it from the SAME place or they disagree about the
+   * day's budget. Same chain as the card's: the saved mirror first (the user's
+   * own choice, an explicit `false` included), then the pool document the Host
+   * is running with.
+   */
+  const perAccountDeviceBudget = useMemo(() => {
+    const saved = regionPerAccountCheckinDeviceOf(settingsScope?.getSnapshot().value, panel)
+    if (typeof saved === 'boolean') return saved
+    return pool.perAccountCheckinDevice === true
+  }, [settingsTick, settingsScope, panel, pool.perAccountCheckinDevice])
+
+  /**
+   * Whether THIS machine already spent today's check-in on ANOTHER account.
+   *
+   * Read from the POOL's own projection and nothing else: `deviceCheckedIn` is
+   * the Host's answer for one account ("this machine already claimed this
+   * account today"). The roster's per-account read used to answer this too —
+   * and that is exactly the leak the pool row must not have any more, because
+   * two surfaces disagreeing about the day's budget is the same bug as the one
+   * about a failed read.
+   *
+   * With per-account device ids ON nothing is shared, so the gate stays off.
+   */
+  const deviceSpent = useMemo(() => {
+    if (perAccountDeviceBudget) return false
+    return pool.accounts.some(account => account.deviceCheckedIn === true)
+  }, [perAccountDeviceBudget, pool.accounts])
 
   /** Same Host/client clock rule as the other pool switches (#121). */
   const autoSelectSupported = typeof pool.autoSelect === 'boolean'
@@ -759,6 +784,86 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   const showNoCandidate = pool.enabled && noCandidate !== undefined
   const serving = servingAccount(pool)
   /**
+   * Whether the pool is overruling the saved binding right now.
+   *
+   * Read from the SAVED preferences (the same place the Host reads them), not
+   * from the draft: the question is what the Host will do with the binding the
+   * user is about to write.
+   */
+  const poolPicks = poolOverridesBinding(poolPickStateOf({ enabled: saved.enabled, autoSelect: saved.autoSelect }))
+  /**
+   * What the pool is doing RIGHT NOW, for the mode chip.
+   *
+   * The chip answers a different question from the switch above it: the switch
+   * shows the pending edit, the chip shows the running mode. It reads the
+   * document the Host serves, and falls back to the saved preference when an
+   * older Host does not send the field.
+   *
+   * "The pool picks" means the pool OVERRULES the binding — which needs BOTH
+   * switches, not just "the pool is on". A pool that is on but has its
+   * automatic picking off is a pool you pick from, and the chip saying
+   * 「自动选择」 there was the same lie the switch had: it promised the pool
+   * would choose, and the binding was in charge all along.
+   */
+  const runningPicks = pool.enabled === true && (pool.autoSelect ?? saved.autoSelect) !== false
+  /**
+   * The accounts the picker may offer.
+   *
+   * Only accounts this machine can actually bill: a ghost row (saved, sign-in
+   * gone) has no credential, so binding it would look like a click that did
+   * nothing. The serving account is added when the pool document does not list
+   * it, because the picker shows it as the current value and a select whose
+   * value matches no option renders blank — "nobody is billing" for an account
+   * that is.
+   */
+  const bindableAccounts = useMemo(() => {
+    const list = pool.accounts.filter(account => account.reachable !== false)
+    if (serving === undefined) return list
+    return list.some(account => account.accountId === serving.accountId) ? list : [...list, serving]
+  }, [pool.accounts, serving])
+  /**
+   * Bind the account the user picked, and say what it did.
+   *
+   * The switch itself lives in the card (it owns the verified writes); what
+   * this adds is the pool's own account of it. The outcome is READ BACK here
+   * instead of taken from the switch's promise: the switch reports its own
+   * failures on the card, and a pool log that claimed a binding nobody made
+   * would be a second lie about the same click.
+   */
+  const bindAccount = async (accountId: string): Promise<void> => {
+    if (onBind === undefined) return
+    const name = pool.accounts.find(account => account.accountId === accountId)?.accountName ?? accountId
+    const wasPicking = poolPicks
+    try {
+      const landed = await onBind(accountId)
+      if (landed === false) {
+        pushLog('error', t('row.poolLogSwitchFailed', { accountName: name }))
+        return
+      }
+      // An implementation that reports nothing gets a READ BACK instead. The
+      // snapshot can lag one tick behind the write, so this is the fallback
+      // path, not the primary one: the card's own answer is the one that
+      // verified the write against the Host.
+      if (landed !== true) {
+        const bound = configuredAccountsOf(settingsScope?.getSnapshot().value)[panel] === accountId
+        if (!bound) {
+          pushLog('error', t('row.poolLogSwitchFailed', { accountName: name }))
+          return
+        }
+      }
+      pushLog('ok', wasPicking
+        ? t('row.poolLogSwitchPinned', { accountName: name })
+        : t('row.poolLogSwitched', { accountName: name }))
+      await onRefresh?.()
+      setNow(Date.now())
+    } catch (error: unknown) {
+      pushLog('error', t('row.poolLogSwitchFailedWith', {
+        accountName: name,
+        message: error instanceof Error ? error.message : String(error),
+      }))
+    }
+  }
+  /**
    * The batch buttons are disabled for reasons the user cannot see (they are not
    * under the pointer, so a `title` only helps after a hover). Name them here.
    */
@@ -768,14 +873,15 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
 
   return (
     <section className="dsm-trae-pool" aria-label={t('row.poolTitle')}>
-      {/* The header is the title plus ONE answer to "who is billing?". With the
-          pool off that answer is the manual picker — the control already carries
-          the account name, so a badge repeating it would state the same fact
-          twice in one row of pixels. With the pool on there is nothing to pick,
-          so the slot falls back to the name. */}
+      {/* The header is the title plus ONE answer to "who is billing?". That
+          answer is the manual picker — the control already carries the account
+          name, so a badge repeating it would state the same fact twice in one
+          row of pixels. The picker is drawn whether the pool is on or off: with
+          the pool on it is the only way to say "THIS account", and without it
+          the answer to "who is billing" was a question the user could not ask. */}
       <div className="dsm-trae-pool-head">
         <h3 className="dsm-trae-pool-title">{t('row.poolTitle')}</h3>
-        {pool.enabled !== true && onBind !== undefined
+        {onBind !== undefined
           ? <select
               className="dsm-trae-select dsm-trae-pool-account-select"
               aria-label={t('row.poolManualAccountLabel')}
@@ -783,17 +889,13 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               disabled={bindingBusy === true || !writable}
               onChange={(event) => {
                 const next = event.target.value
-                if (next !== '') onBind(next)
+                if (next !== '') { void bindAccount(next) }
               }}
             >
               {serving === undefined
                 ? <option value="" disabled>{t('row.poolManualAccountNone')}</option>
                 : null}
-              {/* Only accounts this machine can actually bill: a ghost row
-                  (saved, sign-in gone) has no credential, so binding it would
-                  look like a click that did nothing. */}
-              {pool.accounts
-                .filter(account => account.reachable !== false)
+              {bindableAccounts
                 .map(account =>
                   <option key={account.accountId} value={account.accountId}>{account.accountName}</option>)}
             </select>
@@ -801,6 +903,13 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
             ? null
             : <span className="dsm-trae-pool-current">{t('row.poolCurrentHeader', { account: serving.accountName })}</span>}
       </div>
+      {/* What the picker will do, said BEFORE the click. A control that changes
+          the mode silently is a control the user has to trust blindly — and
+          this one turns the pool's automatic picking off, which is a decision
+          about the user's money. */}
+      {poolPicks
+        ? <p className="dsm-trae-pool-note">{t('row.poolManualPickHint')}</p>
+        : null}
 
       {/* The mode switch, FIRST. It used to be the last row of the settings box —
           about a hundred lines below the member table whose every column changes
@@ -829,8 +938,12 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               the pool doing right now? Reading the draft here would label the
               page 「自动挑号」 while the saved pool was still off and the manual
               picker was still in charge. */}
+          {/* The RUNNING mode needs BOTH switches, not just 「the pool is on」:
+              a pool that is on but has its automatic picking off leaves the
+              binding in charge, so calling that 「自动选择」 promised the pool
+              would choose when the user's own choice was the one billing. */}
           <span className="dsm-trae-pool-modebar-state">
-            {pool.enabled === true ? t('row.poolModeAuto') : t('row.poolModeManual')}
+            {runningPicks ? t('row.poolModeAuto') : t('row.poolModeManual')}
           </span>
           {/* Unsaved state sits beside the switch because the switch is the first
               thing a user can dirty. It used to hang on the settings heading,
@@ -961,7 +1074,8 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               key={account.accountId}
               account={account}
               showCheckin={pool.checkinSupported}
-              deviceClaimed={deviceClaimed}
+              deviceSpent={deviceSpent}
+              claiming={claimingAccountId === account.accountId}
               models={models}
               rows={rows}
               checked={selected.has(account.accountId)}
@@ -969,7 +1083,6 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               poolModelId={pool.targetModelId ?? ''}
               noTargetModel={pool.targetModelSource === 'none'}
               detail={details?.[account.accountId]}
-              claim={claims?.[account.accountId]}
               onClaim={onClaim}
               onToggle={() => { toggleMember(account.accountId) }}
               onTest={() => { void runSingleTest(account) }}
@@ -1210,12 +1323,15 @@ interface MemberRowProps {
    */
   showCheckin: boolean
   /**
-   * The pool already knows the DEVICE spent today's claim (see
-   * {@link AccountPoolProps.deviceClaimed}). A row that is not itself claimed
-   * must say so instead of 「未签到」, which would read as "you can still claim
-   * this one" right next to a disabled button.
+   * Whether THIS machine already spent today's check-in on ANOTHER account.
+   *
+   * Derived from the pool's OWN read (see {@link AccountPool}): a row that is
+   * not itself claimed must say 「本设备今日已用」 instead of 「未签到」, which
+   * would read as "you can still claim this one" right next to a dead button.
    */
-  deviceClaimed: boolean
+  deviceSpent: boolean
+  /** This row's claim is in flight — a transient UI state, nothing else. */
+  claiming: boolean
   models: readonly TraeWebModel[]
   rows: Readonly<Record<string, TraePoolTestRowView>>
   checked: boolean
@@ -1243,7 +1359,6 @@ interface MemberRowProps {
    */
   noTargetModel?: boolean
   detail?: TraePoolRowDetail | undefined
-  claim?: TraePoolRowClaim | undefined
   onClaim?: ((accountId: string) => void) | undefined
   onToggle: () => void
   onTest: () => void
@@ -1263,7 +1378,7 @@ interface MemberRowProps {
   relativeAt: (at: number, now: number, t: T) => string
 }
 
-function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabled, deleting, confirming, onArmDelete, onCancelDelete, onConfirmDelete, canDelete, formatNumber, relativeAt, detail, claim, onClaim, showCheckin, deviceClaimed, poolEnabled, poolModelId, noTargetModel = false }: MemberRowProps): ReactElement {
+function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabled, deleting, confirming, onArmDelete, onCancelDelete, onConfirmDelete, canDelete, formatNumber, relativeAt, detail, onClaim, showCheckin, deviceSpent, claiming, poolEnabled, poolModelId, noTargetModel = false }: MemberRowProps): ReactElement {
   /**
    * Whether this row is the one billing the next request — and, with the pool on,
    * whether that claim is the pool's own.
@@ -1281,21 +1396,37 @@ function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabl
   // rank/display `available` (the wider sum) as "credits".
   const credit = account.generalAvailable
   const excluded = account.excludedBy
-  const checkin = account.checkedInToday
-  const device = account.deviceCheckedIn
   /**
-   * The Host's verdict on this row, for the two ways a check-in read can fail.
+   * The verdict for this row — from the POOL's read, and only from the POOL's
+   * read.
    *
-   * `signInRequired` means the credential was REJECTED upstream (the stored
-   * token expired): the user must sign in again, and nothing can be claimed
-   * until they do. `checkinError` means the READ failed for some other reason:
-   * there is no figure for this row, but the credential may still be fine.
+   * The rule set is shared with the roster row (`./checkin-verdict.ts`), so the
+   * two surfaces cannot disagree about what a cell MEANS; the DATA is not
+   * shared, so the pool row never renders an outcome somebody else's read
+   * measured (docs/HANDOFF.md:107).
+   *
+   * Two ways a check-in read can fail, and they are DIFFERENT answers:
+   *
+   *  - `signInRequired` — the credential was REJECTED upstream (the stored
+   *    token expired): the user must sign in again, and nothing can be claimed
+   *    until they do;
+   *  - `checkinError` — the READ failed for some other reason: there is no
+   *    figure for this row, but the credential may still be fine.
    *
    * Both outrank the cached measurement, because the cached figure is what made
    * a dead account claim 「已签到」 for a day it never claimed.
    */
   const signInRequired = account.signInRequired === true
   const checkinError = account.checkinError
+  const verdict = checkinVerdict({
+    signInRequired,
+    readFailedReason: checkinError,
+    checkedIn: account.checkedInToday,
+    deviceCheckedIn: account.deviceCheckedIn === true,
+    deviceSpent,
+    enabled: account.checkinEnabled,
+    credits: account.checkinCredits,
+  })
   const testRow = rows[account.accountId]
   /**
    * Whether the probe column already explains WHY this row is excluded.
@@ -1400,35 +1531,28 @@ function MemberRow({ account, models, rows, checked, onToggle, onTest, t, disabl
       {/* Check-in column (only when the panel supports it). */}
       {showCheckin ? <div className="dsm-trae-pool-checkin">
         <span
-          className={`dsm-trae-pool-checkin-state dsm-trae-pool-checkin-${signInRequired ? 'signin' : checkinError !== undefined ? 'unknown' : checkin === undefined ? 'unknown' : checkin ? 'ok' : device === true || deviceClaimed ? 'device' : 'no'}`}
-          title={!signInRequired && checkinError !== undefined ? checkinError : undefined}
+          className={`dsm-trae-pool-checkin-state dsm-trae-pool-checkin-${verdict.tone}`}
+          title={verdict.title}
         >
-          {signInRequired
-            ? t('row.checkinSignInRequired')
-            : checkinError !== undefined
-              ? t('row.poolCheckinUnavailable')
-              : checkin === undefined
-                ? t('row.poolCheckinUnknown')
-                : checkin ? t('row.poolCheckedIn')
-                  : device === true || deviceClaimed ? t('row.poolDeviceUsed') : t('row.poolNotCheckedIn')}
+          {t(verdict.stateKey)}
         </span>
-        {/* Only an ACTION belongs here. Once this account is claimed — or this
-            machine already spent the day's check-in — a greyed "already
-            claimed" button is a dead control repeating the line above it. */}
-        {/* A rejected credential is a dead control too, and a worse one: the
-            click would be refused upstream. The row says 「需重新登录」 instead,
-            which is the only thing the user can actually do about it. */}
-        {claim === undefined || onClaim === undefined || claim.claimable === false || signInRequired
-          ? null
-          : <button
+        {/* Only an ACTION belongs here, and the VERDICT decides whether one
+            does. The row is judged by the pool's own read: a cell that says
+            「读取失败」 may not offer a control that implies a figure we do not
+            have (docs/HANDOFF.md:107). */}
+        {/* A row with no local copy gets no button either: without a credential
+            the click could only be refused. */}
+        {verdict.showButton && onClaim !== undefined && account.reachable !== false
+          ? <button
               type="button"
               className="dsm-btn dsm-btn-outline dsm-trae-pool-claim"
-              disabled={claim.disabled || disabled}
-              title={claim.title}
+              disabled={verdict.buttonDisabled || claiming || disabled}
+              title={t(verdict.buttonTitleKey, verdict.buttonTitleParams)}
               onClick={() => { onClaim(account.accountId) }}
             >
-              {claim.label}
-            </button>}
+              {claiming ? t('row.checkinClaiming') : t(verdict.buttonKey, verdict.buttonParams)}
+            </button>
+          : null}
       </div> : null}
 
       {/* Row actions: Test / Delete. */}

@@ -268,6 +268,25 @@ export interface TraePoolCheckinState {
   deviceCheckedIn?: boolean
   /** Whether this account is offered the reward at all; false renders `disabled`. */
   enabled?: boolean
+  /**
+   * The reward this account's check-in would pay today, as the upstream
+   * reported it.
+   *
+   * ABSENT means the upstream named no figure — NOT that the reward is zero.
+   * The two are different claims, and only one of them is the user's to act
+   * on: "0 credits" tells the user a check-in is worth nothing, while an
+   * absent figure tells the truth that nobody measured it. The pool's own row
+   * keeps the absence; the roster's card-shaped field has to round it to 0.
+   */
+  credits?: number
+  /**
+   * The bonus paid ON TOP of {@link credits}, when the upstream reports one.
+   *
+   * Carried here so the roster's per-account row can be rebuilt from the same
+   * measurement the pool column uses, without losing the bonus that the pool
+   * column itself does not show.
+   */
+  extraCredits?: number
   /** The read failed; this is why the row has no figure. */
   error?: string
   /** The credential behind this row was rejected — the user must sign in again. */
@@ -668,7 +687,14 @@ function summarisePackExpiry(
 /** Map the check-in answer to the card's compact document. */
 export function toCheckin(status: {
   checkedIn: boolean
-  credits: number
+  /**
+   * The reward, when the upstream named one.
+   *
+   * Optional because "no figure" and "zero" are different claims: the card's
+   * own field is a number, so an upstream that named nothing is reported as
+   * zero THERE, while the pool's row keeps the absence and says so.
+   */
+  credits?: number
   enabled: boolean
   didCheckedIn: boolean
   extraCredits?: number
@@ -676,7 +702,7 @@ export function toCheckin(status: {
   return {
     checkedIn: status.checkedIn,
     didCheckedIn: status.didCheckedIn,
-    credits: status.credits,
+    credits: status.credits ?? 0,
     enabled: status.enabled,
     ...status.extraCredits === undefined ? {} : { extraCredits: status.extraCredits },
   }
@@ -1155,6 +1181,17 @@ export async function traeWebPool(
         ...checkin.deviceCheckedIn === undefined ? {} : { deviceCheckedIn: checkin.deviceCheckedIn },
         ...checkin.error === undefined ? {} : { checkinError: checkin.error },
         ...checkin.signInRequired === true ? { signInRequired: true } : {},
+        // The row's OWN check-in facts, so the card can decide whether to offer
+        // a check-in without reading anything else. Before this the button came
+        // from the roster's per-account read while the words came from here —
+        // two reads of one fact that can disagree, which is how a row ended up
+        // saying 读取失败 next to a live 签到 button.
+        //
+        // ABSENT means "not measured": `false` is a measured answer (this
+        // account offers no check-in today) and must not be confused with the
+        // absence, which the card reads as "say nothing".
+        ...checkin.enabled === undefined ? {} : { checkinEnabled: checkin.enabled },
+        ...checkin.credits === undefined ? {} : { checkinCredits: checkin.credits },
       },
     }
   })

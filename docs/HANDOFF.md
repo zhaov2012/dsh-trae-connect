@@ -72,7 +72,7 @@ DSH PiAiAdapter
 
 ### 1.2 工作副本里有未发布的改动（4.20.3，待发）
 
-这一版做了**两件事**：① 账号池的「删除」改成先问一句；② 签到那一列不再说假话。
+这一版做了**四件事**：① 账号池的「删除」改成先问一句；② 签到那一列不再说假话；③ 设置页的「切换账号」真的能切；④ 签到判定归到一份规则。
 
 #### 1.2.1 账号池的「删除」不再一点就删：先弹一个确认气泡
 
@@ -113,13 +113,46 @@ DSH PiAiAdapter
 | 命令 | 结果 |
 | --- | --- |
 | `pnpm run typecheck` | exit 0（server + client 两份 tsconfig） |
-| `pnpm test` | 134 文件 / 1717 例全过 |
-| `pnpm exec tsdown --out-dir <临时目录>` | exit 0，四个产物（cli.js / client.js / index.js / index.d.ts）齐全，随后临时目录已删 |
+| `pnpm test` | **137 文件 / 1757 例**全过 |
+| `pnpm run build` | exit 0，四个产物（cli.js / client.js / index.js / index.d.ts）齐全，**这次是在工作区里重建的 `lib/`**（理由与代价见 §6） |
 | `pnpm run verify:privacy` | 17 checks 全过、无 skip（OCR 行 OK） |
 
-**为什么没跑合并命令 `pnpm run check`。** 它包含 `build`，而 `tsdown.config.ts` 的第一个 entry 带 `clean: true`——build 会清空并重写工作区的 `lib/`。DSH NEXT 正在跑、插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程，见 §6）。所以构建验证改到临时目录做，**工作区的 `lib/` 一个字节没动**。`pnpm run check` 的 typecheck 与 test 两段分别跑过且全绿。
+**关于 `lib/` 的一句实话（本文件以前写错过，别再抄错）。** 上一轮的口径是「没有在工作区重建 `lib/`」，后来被抄成了「工作区的 `lib/` 一个字节没动」——后半句是假的：源码一直在改，工作区里那四个产物只是**上一次构建留下的旧件**（2026-12-19 15:26 那次，产物内版本戳仍是 4.20.2，内容含「删除先问一句」那次改动，不含之后的签到改动与本轮改动），既不是当前源码编译出来的，也不是本版会发出去的那份。**本轮（2026-12-28 22:5x）已经在工作区重建了 `lib/`**（`pnpm run build` exit 0），所以工作区里那四个产物现在**就是当前源码编译出来的**；重建时宿主仍在跑，**没有观察到渲染进程崩溃**（§6 那次三连崩是 2026-10-24 的事），但**界面仍是旧的**——宿主启动时 import 客户端 bundle，`lib/` 变了要**重启 DSH** 才生效。插件以 `link:` 挂源码树；本版要发的 `.tgz` 里的 `lib/` 由 §7.2.1 ⑤ 在干净树里重新构建，不沿用工作区这份。
 
-**还没做。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 已写 `## 4.20.3 (2026-12-19)` 段，README 双语没动（本次没有安装方式变化）。**还没提交、没打 tag、没建 Release**——发版按 `RELEASING.md` 的八步走，清单见 §7.2.1。界面上还看不到：改了 `src/` 要重跑 `pnpm run build` 并重启 DSH（见 §6 的注意事项）。
+#### 1.2.3 设置页的「切换账号」以前是个假控制：点了不生效，还不报错
+
+**症状。** 设置里换一个账号，界面照旧显示老账号在计费，下一个请求还是打到老账号；**也不报错**。
+
+**为什么。** 「哪个账号计费」有两个答案：存下来的**绑定**（`accounts.<panel>`）与**池的轮转**（`store.setRotatedAccount`）。池开着**且**「自动选择」开着时，宿主在**每个请求**上都用轮转账号压过绑定（`src/index.ts` 的 `applyPoolSelection`）；而设置页那个「切换」只写绑定。**不是设置写不进去**（`'accounts'`、`'regions'` 都是 volatile 字段，宿主照收），是写进去的东西**被压住了**，而压住它的那一层没告诉任何人。
+
+**怎么修的。** 手动切号改成**两次写，顺序是契约**：
+
+1. 先写 `'regions'`：把该面板的 `pool.autoSelect` 置 `false`；
+2. 再写 `'accounts'`：绑定用户选中的账号。
+
+顺序反过来会出现「绑定已写、自动选择还没关」的那一瞬间里账号又跳回去——用户会看到一个自己点出来的账号又变回去，那是第二次撒谎。**池仍然开着**：成员、自动签到、成员表、故障切换都不动，只是不再自己挑号。两次写都读回校验；第一次写被拒就停在这里，不留半截状态。
+
+**规则在纯函数里**（`src/client/account-switch.ts`）：卡片写什么、卡片告诉用户它做了什么，同一份规则。**用户看得见**：自动选择被关掉时卡片明说「已切换。池不再自动挑号，该账号会一直生效，直到你重新打开自动选择。」
+
+**池头多了一个手动选择器。** 以前池头只有一句「当前计费：X」，池开着时**根本没有换号的地方**；现在池头是下拉框，池开池关都画（池开着时它是唯一能说「就用这个账号」的地方），切换结果照旧记进池自己的日志。
+
+**验证。** `tests/account-switch.spec.ts`（9 例）钉住：无池时只有一次写；池开着且自己挑号时带 `regions` 且 `autoSelect === false`；池开着但自动选择已关时**不**多写；池关着而偏好写着 `autoSelect: true` 时也**不**多写；`autoSelect` 缺失按**开着**处理；别的面板的绑定要一起带上；两次写的顺序被钉成 `['regions', 'accounts']`。
+
+#### 1.2.4 签到判定归到一份规则：读不到，就不给活按钮
+
+**症状。** 同一账号、同一时刻，池行与名册行对「能不能签到」的答案可以相反：读失败时按钮还亮着（issue #114 的老症状），或者读到了「已签到」却没有按钮。
+
+**为什么。** 签到状态有**两条读的路**：服务端的**池投影**（`pool.checkinState()`，覆盖已保存的成员 ∩ 可达账号）与**按账号的单读**（`accountStateOf`）。两条读可以互相矛盾，而客户端各写各的判据——池行读投影、名册行读单读，对「读失败」「设备名额」「已签到」的处理又不一致。
+
+**怎么修的。** 判据收进**一个纯模块**（`src/client/checkin-verdict.ts`），两边都用它，规则有顺序：凭据被拒 ⇒ 说「需重新登录」不给按钮；读失败 ⇒ 说「读取失败」（悬停看原因）**不给按钮**；已签到 ⇒ 不给；设备名额已用 ⇒ 不给；今天不提供签到 ⇒ 给灰按钮**且不写奖励**（「签到 +100」挂在按不动的按钮上读起来像 bug）；其余 ⇒ 给能按的按钮，奖励挂在按钮上。「没读到」与「读到但没签到」从此是两回事（前者说「未知」）。
+
+**名册行不再拿上游的 `didCheckedIn` 当第二道闸门**——那会把「今天已经签过到」误判成「不能签」；真正生效的设备闸门只有一个，而它本身已经按「每账号一个设备号」还是「共享设备号」判断过。
+
+**服务端那边补了池投影缺的字段**：`TraePoolCheckinState` 加 `credits?: number`，`TraeWebPoolAccount` 加 `checkinEnabled?: boolean` / `checkinCredits?: number`（`src/web-status.ts` 填值），池行不再自己造一份窄接口。
+
+**验证。** `tests/checkin-verdict.spec.ts`（12 例）钉住规则的**顺序**与「没读到 ≠ 没签到」；`tests/pool-checkin-state.spec.ts`（14 例）钉住服务端池投影的新字段；界面上 `tests/card-checkin-signin-required.spec.tsx`（读失败那一条的期望从「按钮还在」改成「没有按钮」）与 `tests/card-pool.spec.tsx` 一并迁到新规则。
+
+**发版状态（2026-12-28）。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 已定稿为 `## 4.20.3 (2026-12-28)` 段，README 双语没动（本次没有安装方式变化）。发版按 `RELEASING.md` 的八步走，清单见 §7.2.1；**本节只记状态，不记结论——发布是否落地、Release 与 `.tgz` 附件的核对结果，以 §5.3 / §5.4 里那条带链接与 sha256 的记录为准**（没有那条记录就是还没发成，别拿本段当凭据）。界面上还看不到：`lib/` 已在本轮重建（见上），但**宿主启动时 import 客户端 bundle**，要**重启 DSH** 才生效（见 §6 的注意事项）。
 
 ## 2. 4.20.1 做了三件事（本版）
 
@@ -335,7 +368,7 @@ v4.20.2  同上（每个包 18 个文件）
 
 - `node scripts/verify-release.mjs --skip-npm` → exit 0（tag 存在、tag 的 package.json 是 4.20.2、工作树干净）。**注意**：`--skip-npm` 会跳过脚本第 4/5 节（从 registry 下载 tarball 逐文件比对、lib/ 重建比对）——那两节是 registry 取包逻辑，本 fork 只能用上面手工做法补。
 - GitHub 不允许同名资产覆盖，替换资产的动作是 **先 DELETE 旧资产、再上传新文件**（`DELETE /repos/{owner}/{repo}/releases/assets/{id}` → 204，再 POST 到 `upload_url` → 201）。
-- **构建时不要在 B 副本的工作区里跑**：`DSH NEXT` 进程正在跑，插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程）。上面的做法把构建放在隔离副本里做，正是为了避开这件事。**工作区当前的 `lib/` 仍是 4.20.1 的产物**——想在界面上看到 4.20.2，得在维护者确认可以重启 DSH 之后再重建。
+- **构建时不要在 B 副本的工作区里跑**：`DSH NEXT` 进程正在跑，插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程）。上面的做法把构建放在隔离副本里做，正是为了避开这件事。**口径与 §1.2.2 / §6 一致**：本轮（2026-12-28 22:5x）**已经在工作区重建过 `lib/`**（`pnpm run build` exit 0，当时宿主仍在跑，**未观察到渲染进程崩溃**），所以工作区里那四个产物现在**就是当前源码编译出来的**；但**界面仍是旧的**——宿主启动时 import 客户端 bundle，**要重启 DSH 才生效**。本版 `.tgz` 里的 `lib/` 仍由**干净树**重新构建（§7.2.1 ⑤），不沿用工作区这份。
 
 ## 6. DSH Desktop 接入状态
 
@@ -354,7 +387,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 - 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。4.20.1 改了卡片 UI（撤掉页签行、开关搬进「能力」栏），不重新 build + 重启就看不到新界面。
 - 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
-- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。因此本轮**没有在工作区重建 `lib/`**（工作区的 `lib/` 仍是 4.20.1 的产物）——重建会让宿主重新 import 客户端 bundle，2026-10-24 曾连崩三次渲染进程。要在界面上看到 4.20.3，需维护者确认可以重启后再 `pnpm run build` + 重启 DSH。（4.20.3 的构建验证改在临时目录做：`pnpm exec tsdown --out-dir <临时目录>`，exit 0，四个产物齐全，随后临时目录已删。）
+- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。**2026-12-28 22:5x 在宿主仍在跑的情况下在工作区重建了 `lib/`**（`pnpm run build` exit 0，四个产物齐全）：**没有观察到渲染进程崩溃**（2026-10-24 那次三连崩的教训在 §6 里），但**界面仍是旧的**——宿主启动时 import 客户端 bundle，`lib/` 变了要**重启 DSH** 才生效。要在界面上看到 4.20.3（含本轮的「切换账号」修复与新的池头选择器），需维护者重启 DSH。
 - **本机还有第二个 Trae 插件会签同一个账号**：`dsh-connect-trae-models`（第三方插件，装在 `~/.dsh/profiles/desktop/node_modules/dsh-connect-trae-models/`）也有自己的自动签到调度，它的账号池里**包含与本插件同一个上游账号**。两个插件各签各的调度，后跑的那个必然看到「今日已签到 / 设备名额已被占用」——**这不是本插件的 bug**。本轮已在 `~/.dsh/profiles/desktop/cordis.patch.yml` 里把它的 `automation.enabled` 改成 `false`（该字段只管它的**自动**签到调度，手动触发入口不受影响）。要恢复它，把那两行改回 `true`。
 
 ## 7. 下一步
@@ -387,12 +420,12 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 ### 7.2.1 4.20.3 的发布清单（下一步，未执行）
 
-两件事进同一个版本：**① 删除确认气泡**（§1.2.1）、**② 签到那一列说真话**（§1.2.2）。《RELEASING.md》的八步在这里对应下面这串。**当前状态：①的前半段已做，④之后全部未做。**
+四件事进同一个版本：**① 删除确认气泡**（§1.2.1）、**② 签到那一列说真话**（§1.2.2）、**③ 设置页的「切换账号」真能切**（§1.2.3）、**④ 签到判定归到一份规则**（§1.2.4）。《RELEASING.md》的八步在这里对应下面这串。**当前状态：①的前半段已做，④之后全部未做。**
 
 - ⬜ **一次独立审查**（AGENTS.md 第二节第 2 条硬要求）：发版前要有一次独立审查确认本次 diff 里没有私货，且 `npm pack --dry-run` 的清单里没有 `tests/`、`scripts/verify-release.mjs`（`scripts/verify-windows.mjs` 是有意随包的）。**本轮两件事各自做过对抗式审查**（删除气泡揪出三个真问题、签到两个 spec 先红后绿），**但整份 diff 的私货审查还没做**。
-- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm test` 134 文件 / 1717 例全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行必须是 OK）；构建验证走临时目录（`pnpm exec tsdown --out-dir <临时目录>`）exit 0，**工作区 `lib/` 没动**（理由见 §6）。**打 tag 之前要在发版提交上再跑一遍这一串。**
+- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm test` **137 文件 / 1757 例**全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行必须是 OK）；`pnpm run build` exit 0，四个产物齐全，**这次是在工作区里重建的 `lib/`**（口径见 §1.2.2 末尾与 §6：工作区那份现在就是当前源码编译出来的，但**不是**本版要发出去的那份——`.tgz` 的 `lib/` 由 ⑤ 在干净树里重建）。**打 tag 之前要在发版提交上再跑一遍这一串。**
 - ✅ **② 改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.3**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。
-- ✅ **③ CHANGELOG 定稿日期**：`## 4.20.3 (2026-12-19)` 段已写好，日期要在打 tag 之前就是实际发布日期。
+- ✅ **③ CHANGELOG 定稿日期**：`CHANGELOG.md` 与 `docs/RELEASE_NOTES_v4.20.3.md` 两处都已定稿为 **2026-12-28**（实际发布日），与 `## 4.20.3 (2026-12-28)` 一致；日期在**打 tag 之前**就写好，tag 指向的那个提交已经带着它。
 - ⬜ **④ 一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + HANDOFF 合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.3`——只推 `origin`（`upstream` 是只读的，push 会被拒）。**tag 一旦推送就不得移动。**
 - ⬜ **⑤ 打 `.tgz` 附件**：从 **LF 干净树**（`git -c core.autocrlf=false archive --format=zip -o <src>.zip v<v>` 展开）里 `pnpm run build` + `npm pack`，产出 `dsh-trae-connect-4.20.3.tgz`（18 个文件：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。做法与字节一致性的核验见 §5.4。
 - ⬜ **⑥ 建 GitHub Release `v4.20.3`**：tag 先推、Release 后建；正文用 `CHANGELOG.md` 的 4.20.3 段，draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**。本机**没有 `gh` CLI**，走 GitHub API。

@@ -299,6 +299,20 @@ export interface TraeWebPoolAccount {
    * no retry will do.
    */
   signInRequired?: boolean
+  /**
+   * 这个账号今天是否提供签到（上游的 `enabled`）。
+   *
+   * 缺省 = 没读到，不是「false」。`false` 是实测结论：这个账号今天没有签到可领；
+   * 缺省则是这一行根本没读到签到状态，客户端必须闭嘴而不是断言。
+   */
+  checkinEnabled?: boolean
+  /**
+   * 这个账号今天签到可得多少奖励（上游的 `credits`）。
+   *
+   * 缺省 = 上游没给数字，不等于 0。池行与名册行必须用同一份测量，
+   * 客户端只凭这一行就能独立判断「能不能签到、能拿多少」。
+   */
+  checkinCredits?: number
 }
 
 /**
@@ -497,7 +511,8 @@ export interface TraePoolPreferences {
   /**
    * Whether the pool automatically chooses and fails over between accounts.
    * Default ON for backward compatibility. When false, only the saved binding
-   * is billed; the composer can still switch that binding manually (#121).
+   * is billed; the pool card's account picker can still switch that binding
+   * manually (#121).
    */
   autoSelect?: boolean
   /** 保存后启用国内个人账号池的每日自动签到。 */

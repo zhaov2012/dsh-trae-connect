@@ -349,7 +349,20 @@ export const en = {
   'row.poolEnabled': 'Enable the account pool',
   'row.poolEnabledHint': 'When enabled, the plugin selects accounts automatically and tries another account after account rate limits, depleted credits or account failures. When disabled, select the account to use from the account list.',
   'row.poolAutoSelect': 'Choose accounts automatically',
-  'row.poolAutoSelectHint': 'When off, requests use only the saved account and never fail over. You can switch that account from the composer toolbar.',
+  'row.poolAutoSelectHint': 'When off, requests use only the bound account and never fail over. Switch that account from the 「Account in use」 picker at the top of this card.',
+  // The picker is on the pool card, and choosing an account there turns the
+  // automatic picking OFF — said BEFORE the click, because it is a decision
+  // about the user's money and a silent mode change is the kind of thing the
+  // user only discovers in a bill.
+  'row.poolManualPickHint': 'The pool is choosing the account by itself. Picking one here binds that account and turns the automatic choosing off.',
+  'row.poolLogSwitched': 'Now billing: {accountName}.',
+  'row.poolLogSwitchPinned': 'Now billing: {accountName}. The pool stopped choosing the account by itself.',
+  'row.poolLogSwitchFailed': 'Could not switch to {accountName}.',
+  'row.poolLogSwitchFailedWith': 'Could not switch to {accountName}: {message}',
+  // Shown on the card, next to the switch: the switch worked, but the pool
+  // stopped picking the account by itself, and the user has to hear it from
+  // the plugin rather than find it out later.
+  'row.poolSwitchPinnedNotice': 'Switched. The pool stopped choosing the account by itself, so this account stays in use until you turn automatic choosing back on.',
   'row.poolCurrentHeader': 'Billing now: {account}',
   // The running mode, stated on the switch's own line. Read from the SAVED
   // switch, never the draft: the switch already shows the pending edit and the
@@ -858,7 +871,15 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.poolEnabled': '启用账号池',
   'row.poolEnabledHint': '开启后，插件自动选择账号；遇到账号限流、积分耗尽或账号故障时尝试换号。关闭后，请从账号列表中选择要使用的账号。',
   'row.poolAutoSelect': '自动选择账号',
-  'row.poolAutoSelectHint': '关闭后，请求只使用已绑定账号，不会自动换号；可在输入框工具栏手动切换账号。',
+  'row.poolAutoSelectHint': '关闭后，请求只使用已绑定账号，不会自动换号；可在本卡片顶部的「当前账号」下拉框切换。',
+  // 池开时自动挑号，选一个账号就等于把自动挑号关掉——点击前就说清楚，
+  // 这是关于用户钱包的决定，默默改掉模式是最不该发生的事。
+  'row.poolManualPickHint': '池正在自动挑号。在此选择一个账号即绑定该账号，并关闭自动挑号。',
+  'row.poolLogSwitched': '已切换到账号：{accountName}。',
+  'row.poolLogSwitchPinned': '已切换到账号：{accountName}。池已不再自动挑号。',
+  'row.poolLogSwitchFailed': '未能切换到账号：{accountName}。',
+  'row.poolLogSwitchFailedWith': '未能切换到账号：{accountName}：{message}',
+  'row.poolSwitchPinnedNotice': '已切换。池不再自动挑号，该账号会一直生效，直到你重新打开自动选择。',
   'row.poolCurrentHeader': '当前计费：{account}',
   // 运行中的模式，写在开关自己那一行。读的是**已保存**的开关，不是草稿：
   // 开关本身显示待保存的编辑（旁边的「未保存」胶囊说明这件事），所以这枚

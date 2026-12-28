@@ -30,8 +30,9 @@ import { TRAE_REFRESH_INTERVAL_MINUTES } from '../status-paths.ts'
 import type { TraeUsageCardInjected } from './TraeUsageCard.tsx'
 import { IconStylePreference } from './plugin-icon.tsx'
 import { AccountPool } from './AccountPool.tsx'
-import type { TraePoolRowClaim, TraePoolRowDetail } from './AccountPool.tsx'
+import type { TraePoolRowDetail } from './AccountPool.tsx'
 import { AccountTransfer } from './AccountTransfer.tsx'
+import { checkinVerdict, type CheckinFacts } from './checkin-verdict.ts'
 import { TraeWebLogin } from './TraeWebLogin.tsx'
 import { dotStyle, formatDateTime, formatNumber, refreshTokenWarning } from './display.ts'
 import { expiryHeadlineKey, expiryNotice, expiryToneClass } from './expiry-ladder.ts'
@@ -71,32 +72,33 @@ export interface TraeAccountRowView {
   claim?: TraeRowClaim | undefined
 }
 
-/** The check-in cell's state, pre-derived by the card (see its `claimViewOf`). */
+/**
+ * The check-in cell's state for one ROSTER row.
+ *
+ * The card used to hand the panel a finished cell — a label, a title, a
+ * "claimable" flag — which put the RULE here. The pool table below had its own
+ * copy of the same rule, fed by a DIFFERENT read, and that is how 「读取失败」
+ * ended up sitting next to a live button. The rule now lives in ONE place
+ * (`./checkin-verdict.ts`); this carries only WHAT the row's own read measured,
+ * so the two tables cannot disagree about what a cell means
+ * (docs/HANDOFF.md:107).
+ */
 export interface TraeRowClaim {
-  label: string
-  title: string
-  disabled: boolean
+  /**
+   * What this row's own read measured.
+   *
+   * Only measurements live here: `undefined` means "not measured", never
+   * "measured as false" — that is what keeps 「没读到」 apart from 「读到但没
+   * 签到」.
+   */
+  facts: CheckinFacts
+  /**
+   * The claim for this row is in flight.
+   *
+   * A transient UI state, not a measurement: it changes the button's label
+   * and greys it, and says nothing about whether the claim would work.
+   */
   busy: boolean
-  /** False once the click can do nothing more: render the outcome, not a button. */
-  claimable: boolean
-  settled: 'claimed' | 'device' | undefined
-  /**
-   * The credential behind this row was REFUSED upstream (the stored token is
-   * gone): the user has to sign in again, and a claim that could only be
-   * refused must not be offered.
-   *
-   * It outranks every outcome — an outcome the row never measured is a lie,
-   * and this cell used to render one.
-   */
-  signInRequired?: boolean | undefined
-  /**
-   * The check-in READ failed, and this is why.
-   *
-   * Absent means the read answered. When it is present the row has no figure
-   * at all — but the credential may still be fine, so this is not a verdict on
-   * it.
-   */
-  readFailedReason?: string | undefined
 }
 
 export interface TraeAccountPanelProps {
@@ -178,7 +180,14 @@ export interface TraeAccountPanelProps {
   rescanNote?: string | undefined
   onRescan(): void
   switchingAccount: boolean
-  onSwitchAccount(accountId: string): void
+  /**
+   * Bind another account.
+   *
+   * The promise is part of the contract: the pool card's picker awaits it to
+   * learn whether the switch landed, and a switch that only reported success
+   * to its own caller would let the pool claim a binding it never made.
+   */
+  onSwitchAccount(accountId: string): void | Promise<boolean | void>
   onClaim(accountId: string): void
   /** Re-read this panel after import/export wrote a credential. */
   onTransferChanged(): void | Promise<unknown>
@@ -193,10 +202,17 @@ export interface TraeAccountPanelProps {
    * turns into "something the caller had to invent".
    */
   poolDetails?: Record<string, TraePoolRowDetail>
-  poolClaims?: Record<string, TraePoolRowClaim> | undefined
   /** Every model of this panel, for the pool's target select. */
   models?: readonly TraeWebModel[]
-  deviceClaimed?: boolean
+  /**
+   * The account whose check-in claim is in flight, if any.
+   *
+   * The ONLY thing the pool table takes from the card: a transient UI state
+   * ("领取中…"). Every VERDICT it draws comes from the pool's own read — the
+   * roster's per-account read must not leak into the pool table
+   * (docs/HANDOFF.md:107).
+   */
+  claimingAccountId?: string | undefined
   onPoolChanged?(): void | Promise<unknown>
   onPoolRefresh?(): void | Promise<unknown>
 
@@ -246,38 +262,26 @@ function ExpiryNotice({ expiry, accountName, t }: {
   )
 }
 
-/** The CN check-in cell for one row: an outcome once there is nothing left to do. */
+/**
+ * The CN check-in cell for one row: an outcome once there is nothing left to do.
+ *
+ * The verdict comes from the ONE rule set (`./checkin-verdict.ts`) the pool
+ * table uses as well, so the two tables cannot disagree about what a cell
+ * means — a cell that reports a failed read offers nothing, because a control
+ * next to it would imply a figure nobody has (docs/HANDOFF.md:107).
+ */
 function ClaimCell({ claim, onClaim, t }: {
   claim: TraeRowClaim
   onClaim: () => void
   t: TraeAccountPanelProps['t']
 }): ReactElement {
-  // Two failures outrank every outcome, because an outcome nobody measured is
-  // a LIE and this cell used to render one:
-  //  - the credential was refused upstream — the only thing the user can do
-  //    about it is sign in again;
-  //  - the read failed — there is no figure, and the control it used to offer
-  //    was already disabled, so saying WHY is strictly more useful.
-  if (claim.signInRequired === true) {
-    return (
-      <span className="dsm-trae-account-checkin-state">
-        {t('row.checkinSignInRequired')}
-      </span>
-    )
-  }
-  if (claim.readFailedReason !== undefined) {
-    return (
-      <span className="dsm-trae-account-checkin-state" title={claim.readFailedReason}>
-        {t('row.poolCheckinUnavailable')}
-      </span>
-    )
-  }
-  // Nothing left to do: a disabled "already claimed" button restates the status
+  const verdict = checkinVerdict(claim.facts)
+  // Nothing left to DO: a disabled "already claimed" button restates the status
   // line above it, in grey, forever. Say what happened in the cell instead.
-  if (!claim.claimable) {
+  if (!verdict.showButton) {
     return (
-      <span className="dsm-trae-account-checkin-state">
-        {claim.settled === 'claimed' ? t('row.poolCheckedIn') : t('row.poolDeviceUsed')}
+      <span className="dsm-trae-account-checkin-state" title={verdict.title}>
+        {t(verdict.stateKey)}
       </span>
     )
   }
@@ -285,11 +289,11 @@ function ClaimCell({ claim, onClaim, t }: {
     <button
       type="button"
       className="dsm-trae-account-checkin"
-      disabled={claim.disabled}
-      title={claim.title}
+      disabled={verdict.buttonDisabled || claim.busy}
+      title={t(verdict.buttonTitleKey, verdict.buttonTitleParams)}
       onClick={onClaim}
     >
-      {claim.label}
+      {claim.busy ? t('row.checkinClaiming') : t(verdict.buttonKey, verdict.buttonParams)}
     </button>
   )
 }
@@ -310,7 +314,7 @@ export function TraeAccountPanel({
   sidebarPanelOn, sidebarPanelBusy, onToggleSidebarPanel,
   savingPreferences, creditsLabelId, creditsHintId,
   rows, busy, rescanNote, onRescan, switchingAccount, onSwitchAccount, onClaim, onTransferChanged,
-  poolDetails, poolClaims, models = [], deviceClaimed = false,
+  poolDetails, models = [], claimingAccountId,
   onPoolChanged = () => {}, onPoolRefresh = () => {},
   creditsExpiry, alternatives, onSwitchToAlternative,
   section = 'all',
@@ -723,9 +727,8 @@ export function TraeAccountPanel({
                     />
                   </div>}
                   details={poolDetails}
-                  claims={pool.checkinSupported === true ? poolClaims : undefined}
                   onClaim={onClaim}
-                  deviceClaimed={deviceClaimed}
+                  claimingAccountId={claimingAccountId}
                   onBind={onSwitchAccount}
                   bindingBusy={switchingAccount}
                   onChanged={onPoolChanged}

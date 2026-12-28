@@ -106,8 +106,15 @@ export interface TraeCheckinStatus {
    * out, whichever device produced it.
    */
   checkedIn: boolean
-  /** Reward for one check-in, as reported by the upstream (`credits`). */
-  credits: number
+  /**
+   * Reward for one check-in, as reported by the upstream (`credits`).
+   *
+   * ABSENT means the upstream named no figure — NOT that the reward is zero.
+   * The difference decides what a row may SAY: "0 credits" tells the user
+   * there is nothing to claim, while an absent figure tells the truth that
+   * nobody measured it. Callers that need a number round it with `?? 0`.
+   */
+  credits?: number
   enabled: boolean
   /**
    * Whether THIS device's claim for today was already recorded. The upstream
@@ -357,10 +364,13 @@ export class TraeUsageClient {
     await this.requireCnRegion('check-in status')
     const headers = await this.deviceIdHeader()
     const payload = await this.post<Record<string, unknown>>('/trae/api/v2/ug/checkin_credits/status', {}, signal, headers)
+    const credits = asNumber(payload['credits'])
     const extraCredits = asNumber(payload['extra_credits'])
     return {
       checkedIn: payload['checked_in'] === true,
-      credits: asNumber(payload['credits']) ?? 0,
+      // Absent when the upstream named no figure: "no number" and "zero" are
+      // different claims, and only one of them may be shown as a reward.
+      ...credits === undefined ? {} : { credits },
       enabled: payload['enable'] !== false,
       didCheckedIn: payload['did_checked_in'] === true,
       ...extraCredits === undefined || extraCredits <= 0 ? {} : { extraCredits },

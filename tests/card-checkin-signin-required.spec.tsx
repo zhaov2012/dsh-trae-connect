@@ -13,8 +13,14 @@
  *  1. `signInRequired` — the credential was rejected upstream. The user must
  *     sign in again, and a claim that cannot work must not be offered;
  *  2. `checkinError` — the READ failed for some other reason. There is no
- *     figure for this row, but the credential may still be fine, so the claim
- *     must STAY available.
+ *     figure for this row, so the cell may not offer a claim either: a button
+ *     beside 「读取失败」 promises a figure nobody measured. (The credential
+ *     may still be fine — that is a separate fact, and it is not this cell's
+ *     job to speak for it.)
+ *
+ * The rule itself lives in `src/client/checkin-verdict.ts`, shared with the
+ * roster row; these tests pin that the POOL row is fed by the pool's own read
+ * and obeys that order.
  *
  * The card's own view is covered too: a dead credential is not "usable", and
  * no 签到 button may be offered for it.
@@ -34,7 +40,6 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
 import * as React from 'react'
 import type { ReactElement } from 'react'
 import { AccountPool } from '../src/client/AccountPool.tsx'
-import type { TraePoolRowClaim } from '../src/client/AccountPool.tsx'
 import { TraeUsageCard } from '../src/client/TraeUsageCard.tsx'
 import { TRAE_CARD_CSS } from '../src/client/styles.ts'
 import { TRAE_ACCOUNT_STATUS_PATH, TRAE_CHECKIN_PATH, TRAE_USAGE_PATH } from '../src/status-paths.ts'
@@ -98,13 +103,11 @@ const MODELS: TraeWebModel[] = [
 /**
  * One pool row's account, with the Host's verdict about the credential.
  *
- * Typed locally so this file compiles BEFORE the server side lands the two
- * fields on `TraeWebPoolAccount` — the client must not wait for it.
+ * The pool row is judged by the POOL's own read — the client hands it no
+ * verdict of its own (docs/HANDOFF.md:107), so the fields below are all the
+ * row can know.
  */
-type PoolAccount = TraeWebPoolAccount & {
-  signInRequired?: boolean
-  checkinError?: string
-}
+type PoolAccount = TraeWebPoolAccount
 
 /**
  * The credential was rejected upstream: the user must sign in again.
@@ -126,8 +129,8 @@ const DEAD: PoolAccount = {
 }
 
 /**
- * The READ failed for some other reason: no figure for this row, but the
- * credential may still be fine, so the claim must stay available.
+ * The READ failed for some other reason: no figure for this row. The
+ * credential may still be fine, but the row has nothing to offer either.
  */
 const FAILED_READ: PoolAccount = {
   accountId: 'acct-2',
@@ -153,19 +156,6 @@ const HEALTHY: PoolAccount = {
   checkedInToday: true,
 }
 
-/**
- * The per-row claim views the card hands to the pool.
- *
- * The DEAD row's claim is still `claimable: true` — that is the view the card
- * used to derive, so the POOL row has to refuse it on its own. The HEALTHY row
- * is already claimed, so the card would not offer a claim for it at all.
- */
-const CLAIMS: Record<string, TraePoolRowClaim> = {
-  'acct-1': { label: '签到', disabled: false, busy: false, claimable: true },
-  'acct-2': { label: '签到', disabled: false, busy: false, claimable: true },
-  'acct-3': { label: '签到', disabled: false, busy: false, claimable: false },
-}
-
 /** The pool document under test: three rows, one per answer. */
 function poolDoc(accounts: readonly PoolAccount[]): TraeWebPool {
   return {
@@ -181,7 +171,7 @@ function poolDoc(accounts: readonly PoolAccount[]): TraeWebPool {
   }
 }
 
-/** Render the pool, with the claims the card would hand it. */
+/** Render the pool. */
 function renderPool(accounts: readonly PoolAccount[]): void {
   const { scope } = makeScope(regionsOf({ enabled: true, memberAccountIds: accounts.map(account => account.accountId) }))
   render(
@@ -191,7 +181,6 @@ function renderPool(accounts: readonly PoolAccount[]): void {
       models={MODELS}
       t={tZh}
       settingsScope={scope as never}
-      claims={CLAIMS}
       onClaim={() => {}}
     />,
   )
@@ -287,7 +276,7 @@ describe('the pool row of a dead credential', () => {
     expect(row.querySelector('.dsm-trae-pool-checkin-signin')).toBeTruthy()
   })
 
-  it('says the read failed, drops the stale figure, and keeps the claim', () => {
+  it('says the read failed, drops the stale figure, and offers no claim', () => {
     renderPool([DEAD, FAILED_READ, HEALTHY])
     const row = poolRow('demo-second')
 
@@ -295,9 +284,10 @@ describe('the pool row of a dead credential', () => {
     expect(within(row).queryByText('已签到')).toBeNull()
     // The reason is hoverable, so the user can tell WHICH read failed.
     expect(within(row).getByText('读取失败').getAttribute('title')).toBe('upstream refused the read')
-    // A failed READ is not a dead credential: the claim stays, and stays live.
-    const claim = within(row).getByRole('button', { name: '签到' }) as HTMLButtonElement
-    expect(claim.disabled).toBe(false)
+    // A cell that says "we could not read this" may NOT also offer an action
+    // that implies we did read it. The old build showed a LIVE 签到 button
+    // right next to 「读取失败」 — that pair is the bug this file exists for.
+    expect(within(row).queryByRole('button', { name: '签到' })).toBeNull()
   })
 
   it('leaves a healthy row alone', () => {

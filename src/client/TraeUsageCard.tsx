@@ -51,6 +51,8 @@ import { resolveRequestUrl } from './request-url.ts'
 import { busyNotice, checkinTimeoutMs, errorNotice, timeoutNotice, type ClaimNotice } from './checkin-error.ts'
 import type { TraeSettingsKey } from './locales.ts'
 import { PLUGIN_VERSION } from '../version.ts'
+import { applyAccountSwitch, planAccountSwitch } from './account-switch.ts'
+import type { CheckinFacts } from './checkin-verdict.ts'
 
 /**
  * Failure text of a route: the server's own message when it sent one, else the
@@ -518,6 +520,16 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * the control would flip and then quietly snap back on the next snapshot.
    */
   const [writeError, setWriteError] = useState<string | undefined>(undefined)
+  /**
+   * The side effect of a manual account switch, when the switch had to turn
+   * the pool's automatic picking off to take effect.
+   *
+   * It is a NOTE, not an error: the switch worked, and the pool is still on —
+   * but it stopped choosing the account by itself. A change the user did not
+   * ask for must be stated out loud, because the alternative is a silent mode
+   * change the user discovers later, in a bill.
+   */
+  const [switchNote, setSwitchNote] = useState<string | undefined>(undefined)
   /**
    * The optional sidebar row's switch (see `Config.sidebarPanel`).
    *
@@ -1040,22 +1052,43 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     }
   }
 
-  const switchAccount = async (accountId: string): Promise<void> => {
-    if (settingsScope === undefined) return
+  /**
+   * Bind another account.
+   *
+   * Returns WHETHER the binding landed. The pool card's picker logs the
+   * outcome into the pool's own log, and a log that claimed a binding that
+   * never happened would be a second lie about the same click.
+   */
+  const switchAccount = async (accountId: string): Promise<boolean> => {
+    if (settingsScope === undefined) return false
     setSwitchingAccount(true)
     setWriteError(undefined)
+    setSwitchNote(undefined)
     try {
-      const configured = configuredAccountsOf(settingsScope.getSnapshot().value)
-      await writeSettingsField(settingsScope, 'accounts',
-        { ...configured, [activeRegion]: accountId },
-        readBack => configuredAccountsOf(readBack)[activeRegion] === accountId)
+      // TWO writes, and the ORDER is the point: while the pool picks by itself
+      // the Host OVERRULES the saved binding on every request
+      // (`applyPoolSelection`), so a switch that only wrote the binding changed
+      // the settings file and nothing else — 「设置页面切换不了账号」. The plan
+      // turns the automatic picking off first (when the pool is the one
+      // picking), then binds the account.
+      const plan = planAccountSwitch(settingsScope.getSnapshot().value, activeRegion, accountId)
+      await applyAccountSwitch(
+        (field, value, landed) => writeSettingsField(settingsScope, field, value, landed),
+        plan,
+      )
+      // A mode change the user did not ask for must be STATED: the pool stopped
+      // picking by itself, and that is visible in the pool card — but only if
+      // somebody says it.
+      if (plan.disabledAutoSelect) setSwitchNote(t('row.poolSwitchPinnedNotice'))
       // Refresh the usage documentso the "in use" badge moves, and re-read the
       // newly bound account's per-row status so its check-in/balance/subscription
       // figures agree with the badge instead of disagreeing in front of the user.
       await refreshUsage(activeRegion)
       void loadAccountStatus(accountId, activeRegion)
+      return true
     } catch (error: unknown) {
       if (mounted.current) setWriteError(error instanceof Error ? error.message : t('row.requestFailed'))
+      return false
     } finally {
       if (mounted.current) setSwitchingAccount(false)
     }
@@ -1899,7 +1932,18 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     ...status.status === 'signed-in' && status.pool !== undefined ? { poolAccounts: status.pool.accounts } : {},
   })
 
-  const claimViewOf = (accountId: string, state: TraeWebAccountState | undefined): { label: string; title: string; disabled: boolean; busy: boolean; claimable: boolean; settled: 'claimed' | 'device' | undefined; signInRequired: boolean; readFailedReason: string | undefined } => {
+  /**
+   * What ONE roster row's OWN read measured about today's check-in.
+   *
+   * The RULE is not here — it lives in `./checkin-verdict.ts`, shared with the
+   * pool table, so the two surfaces cannot disagree about what a cell MEANS.
+   * This carries only the MEASUREMENTS, and only from the per-account read:
+   * the roster row is judged by its own truth (docs/HANDOFF.md:107).
+   *
+   * `undefined` always means "not measured", never "measured as false" — that
+   * is what keeps 「没读到」 apart from 「读到但没签到」.
+   */
+  const claimFactsOf = (accountId: string, state: TraeWebAccountState | undefined): { facts: CheckinFacts; busy: boolean } => {
     const checkin = state?.checkin
     /**
      * The stored credential was rejected upstream (HTTP 401): the user has to
@@ -1911,54 +1955,38 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
      * be refused, and a greyed button that never said why.
      */
     const signInRequired = state?.signInRequired === true
-    const reward = checkin === undefined ? undefined : formatNumber(checkin.credits)
-    const claimed = checkin?.checkedIn === true
-    const deviceSpent = deviceClaimedToday
-    const spending = claimingFor === accountId
-    const usable = !signInRequired && checkin !== undefined && checkin.enabled
-    const title = signInRequired
-      ? t('row.checkinSignInRequired')
-      : reward === undefined || !usable
-        ? t('row.checkinDisabled')
-        : deviceSpent && !claimed
-          ? t('row.checkinDeviceSpent')
-          : claimed
-            ? t('row.checkinClaimed')
-            : t('row.checkinReward', { reward })
     return {
-      label: spending
-        ? t('row.checkinClaiming')
-        : claimed
-          ? t('row.checkinClaimed')
-          : deviceSpent
-            ? t('row.checkinDeviceSpentShort')
-            : /* An account with no usable activity (or one still loading)
-                 shows the bare label: "+0" on a dead button reads as a bug. */
-              !usable || reward === undefined
-              ? t('row.checkinClaim')
-              : t('row.checkinClaimWith', { reward }),
-      title,
-      disabled: !usable || claimed || deviceSpent || spending,
-      busy: spending,
-      /**
-       * False when there is nothing left to DO: a disabled "already claimed"
-       * button restates the status line above it, in grey, forever. Callers
-       * drop the control instead of buying it a permanent disabled state.
-       *
-       * A rejected credential belongs here too: the click would be refused
-       * upstream, so the control is dropped and the row says why.
-       */
-      claimable: !signInRequired && !claimed && !deviceSpent,
-      settled: claimed ? 'claimed' : deviceSpent ? 'device' : undefined,
-      /**
-       * The two verdicts the ROSTER cell draws as text instead of a control:
-       * a refused credential, and a read that never answered.
-       *
-       * A refused credential outranks the read failure — they are the same
-       * event seen twice, and only one of them tells the user what to do.
-       */
-      signInRequired,
-      readFailedReason: signInRequired ? undefined : state?.checkinError,
+      facts: {
+        signInRequired,
+        /**
+         * A refused credential outranks the failed read — they are the same
+         * event seen twice, and only one of them tells the user what to do.
+         */
+        readFailedReason: signInRequired ? undefined : state?.checkinError,
+        checkedIn: checkin?.checkedIn,
+        /**
+         * The day's DEVICE budget is gone.
+         *
+         * Only the SHARED gate counts here, and `deviceClaimedToday` already
+         * knows whether the device is shared: with per-account device ids ON
+         * nothing is shared, so one account's claim must not grey out the
+         * others (issue #114). The upstream's own `didCheckedIn` is NOT used
+         * as a second gate — it is keyed on the device, and reading it as
+         * "this account is done" would kill the button of an account whose own
+         * device still has its budget.
+         */
+        deviceSpent: deviceClaimedToday,
+        /**
+         * Whether today offers a check-in AT ALL for this row.
+         *
+         * A row whose check-in block never arrived has no figure, so it may
+         * not offer a live control: `enabled` stays `false` and the verdict
+         * draws a dead button instead of promising a claim nobody measured.
+         */
+        enabled: checkin?.enabled === true,
+        credits: checkin?.credits,
+      },
+      busy: claimingFor === accountId,
     }
   }
   /**
@@ -1991,19 +2019,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
         refreshExpiresAtMs: account.refreshExpiresAtMs,
         error: notice === undefined ? undefined : t(notice.key, notice.params),
         errorTone: notice?.tone,
-        claim: (() => {
-          const view = claimViewOf(account.id, state)
-          return {
-            label: view.label,
-            title: view.title,
-            disabled: view.disabled,
-            busy: view.busy,
-            claimable: view.claimable,
-            settled: view.settled,
-            signInRequired: view.signInRequired,
-            readFailedReason: view.readFailedReason,
-          }
-        })(),
+        claim: claimFactsOf(account.id, state),
       }
     })
 
@@ -2072,6 +2088,9 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
       {writeError === undefined
         ? null
         : <p className="dsm-trae-usage-error" role="alert">{t('row.settingsWriteFailed', { message: writeError })}</p>}
+      {switchNote === undefined
+        ? null
+        : <p className="dsm-trae-usage-note" role="status">{switchNote}</p>}
       {regionOn(activeRegion)
         ? null
         : <p className="dsm-trae-region-off-notice" role="status">{t('row.regionOffNotice')}</p>}
@@ -2189,7 +2208,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           rescanNote={rescanNote}
           onRescan={() => { void rescanAccounts() }}
           switchingAccount={switchingAccount}
-          onSwitchAccount={accountId => { void switchAccount(accountId) }}
+          onSwitchAccount={accountId => switchAccount(accountId)}
           onClaim={accountId => { void claimFor(accountId) }}
           onTransferChanged={async () => {
             // Re-read this region's snapshot so an imported account
@@ -2198,12 +2217,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
             if (fresh !== undefined) setStatusByRegion(current => ({ ...current, [activeRegion]: fresh }))
           }}
           poolDetails={poolDetails}
-          poolClaims={status.status === 'signed-in' && status.pool?.checkinSupported === true
-            ? Object.fromEntries(status.accounts.map(account =>
-                [account.id, claimViewOf(account.id, accountStatusByRegion[activeRegion][account.id])]))
-            : undefined}
           models={visibleModels}
-          deviceClaimed={deviceClaimedToday}
           onPoolChanged={async () => {
             const fresh = await refreshUsage(activeRegion)
             if (fresh !== undefined) setStatusByRegion(current => ({ ...current, [activeRegion]: fresh }))
@@ -2265,7 +2279,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           rescanNote={rescanNote}
           onRescan={() => { void rescanAccounts() }}
           switchingAccount={switchingAccount}
-          onSwitchAccount={accountId => { void switchAccount(accountId) }}
+          onSwitchAccount={accountId => switchAccount(accountId)}
           onClaim={accountId => { void claimFor(accountId) }}
           onTransferChanged={async () => {
             const fresh = await refreshUsage(activeRegion)

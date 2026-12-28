@@ -34,6 +34,18 @@ afterEach(() => {
 const t = ((key: TraeSettingsKey, params?: Record<string, unknown>) =>
   params === undefined ? key : `${key}:${JSON.stringify(params)}`) as never
 
+/**
+ * The POOL ROW that carries an account name, so a query for that name cannot
+ * be answered by the pool header's manual picker (whose `<option>` carries the
+ * same name). The rows
+ * is what this file is about.
+ */
+function poolRow(name: string): HTMLElement | undefined {
+  const section = screen.getByRole('region', { name: 'row.poolTitle' })
+  const rows = Array.from(section.querySelectorAll('.dsm-trae-pool-row'))
+  return rows.find(row => (row.textContent ?? '').includes(name))
+}
+
 function makeScope() {
   let value: Record<string, unknown> = {}
   const listeners = new Set<() => void>()
@@ -155,7 +167,7 @@ describe('the card paints the first document first (issue #77)', () => {
 
     // The rows are what the issue is about: they must be there BEFORE the
     // expensive document answers.
-    await waitFor(() => { expect(screen.getByText('demo-user')).toBeTruthy() })
+    await waitFor(() => { expect(poolRow('demo-user')).toBeTruthy() })
     expect(document.querySelector('.dsm-trae-pool')).not.toBeNull()
     // The signed-out guidance must NOT be shown: the user is signed in.
     expect(screen.queryByText('row.signedOutHint')).toBeNull()
@@ -200,7 +212,7 @@ describe('the card paints the first document first (issue #77)', () => {
     const { fireEvent } = await import('@testing-library/react')
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
 
-    await waitFor(() => { expect(screen.getByText('demo-user')).toBeTruthy() })
+    await waitFor(() => { expect(poolRow('demo-user')).toBeTruthy() })
     // Wait until the full document has been requested AND applied.
     await waitFor(() => {
       const credits = document.querySelector('.dsm-trae-pool-credit-num')
