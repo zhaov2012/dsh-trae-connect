@@ -22,7 +22,7 @@ import { readAutoCheckin, writeAutoCheckin } from './auto-checkin-store.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-settings'
-import type { AdapterRegistrationHandle, DirectoryRegistrationHandle } from '@deepseek-ai/dsh-llm'
+import { RetryPolicySchema, type AdapterRegistrationHandle, type DirectoryRegistrationHandle, type RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import {
@@ -39,7 +39,7 @@ import type { TraeWebAccountState, TraeWebCredits } from './status-paths.ts'
 import type { TraeCheckinClaim, TraeCheckinStatus } from './usage.ts'
 import { configuredAccountsOf, drawImagePanelsOf, TRAE_REFRESH_INTERVAL_DEFAULT_MINUTES, TRAE_REFRESH_INTERVAL_MINUTES, unwrapVolatile, unwrapVolatileDeep } from './status-paths.ts'
 import type { TraeAdapter } from './adapter.ts'
-import { isTraeAccountId, traeAccountId, TraeCredentialStore, type TraeCredential } from './auth.ts'
+import { isTraeAccountId, traeAccountId, traeAccountIdMatches, TraeCredentialStore, type TraeCredential } from './auth.ts'
 import { piAiRuntimeInfo } from './pi-ai-runtime.ts'
 import type { TraeActivityDiscount } from './promo.ts'
 import { applyImageSelection, applyUnreachableVerdict, deriveCatalog, discoveredCatalog, displayedCatalog, FALLBACK_CONTEXT_WINDOW, FALLBACK_TRAE_MODELS, fallbackModelsFor, mergeTraeModelSources, sanitizeCatalog, servedContextWindow, TraeCatalog, traeInputModalities, traeModelDisplayName, withChatCallableFunctions, type TraeModelInfo } from './catalog.ts'
@@ -52,7 +52,7 @@ import { panelOfProvider, providerOfPanel, regionOfCredential, regionOfEdition, 
 import { createTraeShim } from './shim.ts'
 import type { TraeShim, TraeShimPool, TraeShimRoute } from './shim.ts'
 import { applyOfficialRoster, TraeOfficialRosterClient } from './official-roster.ts'
-import { TRAE_DIRECTORY_FUNCTIONS, TraeSoloUpstreamClient } from './solo.ts'
+import { TRAE_AGENT_V3_DIRECTORY_FUNCTIONS, TRAE_DIRECTORY_FUNCTIONS, TraeSoloUpstreamClient } from './solo.ts'
 import type { TraeChatRoute } from './solo.ts'
 import type { TraeChatResult, TraeUpstreamClient, TraeUpstreamErrorKind } from './upstream.ts'
 import { TraeSoloBridge, wireTargetsOf } from './solo-bridge.ts'
@@ -69,8 +69,8 @@ import { registerTraeUsageRoute, safeMessage, toCheckin, toCredits, type TraePoo
 import { recordPoolCheckinFailure, recordPoolCheckinSuccess, type PoolCheckinCache } from './pool-checkin.ts'
 import { isCredentialRejected } from './failure.ts'
 import type { TraePoolPreferences, TraeRefreshIntervalMinutes } from './status-paths.ts'
-import { poolAutoSelectionEnabled, billableMembers, effectiveMembersOf, pickAccount, poolCreditsOf, poolKeyOfPanel, rankPool, resolveTargetModel } from './account-pool.ts'
-import type { TraePoolCredits, TraePoolMember, TraePoolOutcome, TraePoolProbe } from './account-pool.ts'
+import { poolAutoSelectionEnabled, billableMembers, effectiveMembersOf, pickAccount, poolCreditsOf, poolKeyOfPanel, poolOutcomeForFailure, rankPool, resolveTargetModel } from './account-pool.ts'
+import type { TraePoolCredits, TraePoolMember, TraePoolProbe } from './account-pool.ts'
 import { checkinAllAccounts, probeUpdatesOf, testAllAccounts, type TraePoolRunnerDeps } from './account-pool-run.ts'
 import type { TraePoolCheckinRow, TraePoolTestRow } from './account-pool-run.ts'
 import { dropTraePoolProbe, readTraePoolDailyPick, readTraePoolProbes, writeTraePoolDailyPick, writeTraePoolProbes } from './account-pool-store.ts'
@@ -102,6 +102,7 @@ export {
   traeOwnAuthPath,
   TraeCredentialStore,
   type TraeCredential,
+  type TraeUidFusionInfo,
 } from './auth.ts'
 export {
   panelOfKey,
@@ -148,7 +149,7 @@ export { applyReasoningEffort, parseReasoningCapability, TRAE_REASONING_EFFORTS,
 export { TRAE_BADGE_TONES, traeModelBadge, type TraeBadgeTone, type TraeModelBadge } from './model-badge.ts'
 export { refreshTraeCredential, type TraeRefreshDevice } from './refresh.ts'
 export { decodeTraeEvent, SseDecoder, type SseEvent, type TraeStreamEvent } from './sse.ts'
-export { prepareSoloBody, TraeSoloUpstreamClient, TRAE_SOLO_CHAT_PATH, TRAE_SOLO_FUNCTION, TRAE_SOLO_MODELS_PATH, type TraeSoloClientOptions } from './solo.ts'
+export { prepareSoloBody, TraeSoloUpstreamClient, TRAE_AGENT_V3_DIRECTORY_FUNCTIONS, TRAE_SOLO_CHAT_PATH, TRAE_SOLO_FUNCTION, TRAE_SOLO_MODELS_PATH, type TraeSoloClientOptions } from './solo.ts'
 export { bridgeTraeSoloStream, describeTraeFailure, TraeSoloBridge, wireTargetsOf, type TraeFailure, type TraeWireTarget } from './solo-bridge.ts'
 export { TraeSoloRemoteCatalogClient, TRAE_SOLO_REMOTE_BASE, type TraeSoloRemoteCatalogOptions } from './solo-remote.ts'
 export { TraeDelegatingUpstreamClient } from './delegating-upstream.ts'
@@ -347,6 +348,17 @@ export interface Config {
    */
   sidebarPanel?: boolean
   /**
+   * Opt-IN cache-usage backfill (issue #136).
+   *
+   * Trae's SSE `token_usage` can report `cache_read_input_tokens: 0` even when
+   * the billing record for the same `session_id` shows cached input. When this
+   * switch is on, a turn whose SSE cache counter is zero queries
+   * `get_session_usage` (bounded, fails open) before the final usage
+   * chunk. OFF by default because that can cost up to two extra POSTs on zero-cache turns;
+   * only the CN consumer route has been verified for the endpoint.
+   */
+  cacheUsageBackfill?: boolean
+  /**
    * How often the plugin refreshes its own readouts, in MINUTES.
    *
    * ONE plugin-wide number rather than one per region, because the thing it
@@ -363,6 +375,10 @@ export interface Config {
    * it (a hand-edited file, or a profile written before this field existed).
    */
   refreshIntervalMinutes?: TraeRefreshIntervalMinutes
+  /** Stream idle timeout in milliseconds; defaults to 300000. */
+  streamIdleTimeoutMs?: number
+  /** Provider-owned retry policy; undefined selects DSH's normal defaults. */
+  retryPolicy?: RetryPolicyConfig
   /**
    * Per-panel model state, keyed `cn`. The panel keeps its own directory and
    * selection, so switching accounts never drops the saved picks.
@@ -476,6 +492,18 @@ export function thinkingEffortsOf(config: Config, region: TraePanel): Record<str
  */
 export function sidebarPanelEnabled(config: Config): boolean {
   return unwrapVolatile(config.sidebarPanel) === true
+}
+
+/**
+ * Whether the opt-in cache-usage backfill is enabled (`Config.cacheUsageBackfill`).
+ *
+ * `=== true` on purpose, like the other opt-in switches: an absent or
+ * hand-edited value must read as "the user did not ask for the extra billing
+ * POST", never as consent. Read through `unwrapVolatile` because the field is
+ * volatile and delivered to `apply()` as a live `{get(): T}` reference.
+ */
+export function cacheUsageBackfillEnabled(config: Config): boolean {
+  return unwrapVolatile(config.cacheUsageBackfill) === true
 }
 
 /**
@@ -651,6 +679,16 @@ export const Config: z<Config> = z.object({
       .default(false)
       .description('在 DSH 侧边栏显示「Trae」面板：点开是这张卡片的整页版。默认关闭——这一行占的是所有插件共用的全局侧边栏座位，而「插件」页本来就能看到同样的内容。点一下即生效，不用保存。'),
   ) as unknown as z<boolean>,
+  // Issue #136: SSE can say cache_read=0 while the billing record says 4096
+  // (synthetic example; the shape is what matters).
+  // The endpoint costs up to two extra POSTs on zero-cache turns, so it is opt-in and
+  // must be visible to the settings form (a field absent from this schema is
+  // dropped on every save).
+  cacheUsageBackfill: asVolatile(
+    z.boolean()
+      .default(false)
+      .description('缓存用量回填：SSE 的缓存计数为 0 时，最多尝试 2 次、总预算 1.5 秒查询计费接口补全缓存命中统计。仅支持国内个人账号；默认关闭。'),
+  ),
   // How often the plugin refreshes on its own, in MINUTES (see
   // `Config.refreshIntervalMinutes`). Volatile for the same reason as the two
   // switches above: the card's picker writes it, and a value that paces a
@@ -667,6 +705,14 @@ export const Config: z<Config> = z.object({
       .default(TRAE_REFRESH_INTERVAL_DEFAULT_MINUTES)
       .description('自动刷新间隔（分钟）：卡片与输入框读数共用。可选 1 / 5 / 10 / 30 / 60，默认 5。每次刷新会读取用量（两次只读的上游请求），间隔越短请求越频繁。'),
   ) as unknown as z<TraeRefreshIntervalMinutes>,
+  streamIdleTimeoutMs: asVolatile(
+    z.number().step(1).min(1_000).max(1_800_000).default(300_000)
+      .description('流空闲超时（毫秒）：超过此时长没有新的流式输出就判定超时。默认 300000（5 分钟），可按网络情况调小。'),
+  ),
+  retryPolicy: asVolatile(
+    RetryPolicySchema.default({ mode: 'normal' })
+      .description('模型请求重试策略：可配置最大重试次数、可重试错误码、初始/最大退避与抖动。默认使用 DSH 的 normal 策略。'),
+  ) as unknown as z<RetryPolicyConfig>,
   accounts: asVolatile(accountSelectionConfig.description('Per-panel account selections, keyed cn')) as z<Partial<Record<TraePanel, string>>>,
   regions: asVolatile(z.dict(regionStateConfig).default({}).description('Per-panel model directory and selection, keyed cn')),
   lastCatalog: z.array(modelConfig).description('Deprecated: pre-region-split CN model directory') as z<TraeModelInfo[]>,
@@ -699,29 +745,6 @@ const CHECKIN_BUSY_RETRY_GAP_MS = 5_000
  * a day, so a genuine second check-in still shows up on the next poll after it.
  */
 const CHECKIN_CACHE_MS = 10 * 60_000
-
-/**
- * What ONE failed real request means for the account that served it (issue #44).
- *
- * The shim only reports account-scoped kinds here, so this table never has to
- * interpret `not_found` (a model the account cannot see) or `client` (our own bad
- * body) — both would exclude a healthy account for good over something that is
- * not about the account at all.
- *
- * `credential-rejected` is the one permanent entry, and deliberately so: a 401
- * from the chat gateway means the stored token cannot be refreshed into one that
- * works, and the honest recovery is a re-login (which the card offers), not a
- * silent retry every half hour.
- */
-const POOL_OUTCOME_BY_KIND: Readonly<Record<TraeUpstreamErrorKind, TraePoolOutcome>> = {
-  authentication: 'credential-rejected',
-  hard_credit: 'out-of-credit',
-  soft_rate: 'rate-limited',
-  server: 'unavailable',
-  not_found: 'not-found',
-  client: 'failed',
-  unconfigured: 'failed',
-}
 
 /**
  * One region's complete runtime stack: its own credential store, model
@@ -840,6 +863,12 @@ export function apply(ctx: Context, config: Config): void {
    * `glm-5.3`) and must never be served — even from a stale saved
    * `lastCatalog` / `models` / `enabledModelIds` that still lists it.
    */
+  const discoveryGenerations = new Map<TraePanel, number>()
+  for (const panel of TRAE_PANELS) discoveryGenerations.set(panel, 0)
+  class TraeStaleDiscoveryError extends Error {
+    override name = 'TraeStaleDiscoveryError'
+    constructor(panel: TraePanel) { super(`dsh-connect-trae: discarded stale ${panel} model directory after the bound account changed`) }
+  }
   const wireState = {} as Record<TraePanel, {
     callableKeys: Set<string>
     /**
@@ -1144,12 +1173,13 @@ export function apply(ctx: Context, config: Config): void {
     // consumer SOLO pool: the CN gateway serves every model this build
     // offers.
     const solo = new TraeSoloUpstreamClient({
-      credential: () => store.resolve(),
+      credential: () => store.resolveBound(),
       identity,
+      agentV3: true,
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
     const remoteCatalog = new TraeSoloRemoteCatalogClient({
-      credential: () => store.resolve(),
+      credential: () => store.resolveBound(),
       // The directory falls back to the chat-gateway base in restricted
       // networks; surface when that happened (and when the fallback is reused)
       // so "why am I on a different host" is diagnosable in the log.
@@ -1179,7 +1209,7 @@ export function apply(ctx: Context, config: Config): void {
      * upstream's own answers, and both leave anything ambiguous alone.
      */
     const officialRoster = new TraeOfficialRosterClient({
-      credential: () => store.resolve(),
+      credential: () => store.resolveBound(),
       identity,
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
@@ -1218,9 +1248,11 @@ export function apply(ctx: Context, config: Config): void {
       const client = new TraeSoloUpstreamClient({
         credential: () => store.resolve(),
         identity,
+        route,
+        agentV3: true,
         log: (message, detail) => ctx.logger.warn(message, detail),
       })
-      const bridge = new TraeSoloBridge(client, catalog, wireResolver, (message, detail) => ctx.logger.warn(message, detail))
+      const bridge = new TraeSoloBridge(client, catalog, wireResolver, (message, detail) => ctx.logger.warn(message, detail), () => cacheUsageBackfillEnabled(current()))
       // The shim always sees a stable client; the Raw gateway may replace the
       // delegate asynchronously, but it stays disabled until a probe succeeds.
       const delegating = new TraeDelegatingUpstreamClient(bridge)
@@ -1252,7 +1284,7 @@ export function apply(ctx: Context, config: Config): void {
           })
           const gateway = createTraeRawGateway({
             raw: rawClient,
-            solo: new TraeSoloBridge(primary.client, catalog, wireResolver, (message, detail) => ctx.logger.warn(message, detail)),
+            solo: new TraeSoloBridge(primary.client, catalog, wireResolver, (message, detail) => ctx.logger.warn(message, detail), () => cacheUsageBackfillEnabled(current())),
             endpoint: `${REGION_GATEWAYS.cn.chat}/api/ide/v2/llm_raw_chat`,
             edition: resolved.identity.edition,
             identity: { appVersion: resolved.identity.appVersion ?? '', buildVersion: resolved.identity.buildVersion ?? '' },
@@ -1336,7 +1368,7 @@ export function apply(ctx: Context, config: Config): void {
         // every in-flight chat request sharing it) is never disturbed — the
         // same rule `traeAccountCredits` already follows.
         const selectedCredential = await store.current()
-        const bound = selectedCredential !== undefined && traeAccountId(selectedCredential) === accountId
+        const bound = selectedCredential !== undefined && traeAccountIdMatches(selectedCredential, accountId)
         const client = bound
           ? usageClient
           : (() => {
@@ -1391,7 +1423,7 @@ export function apply(ctx: Context, config: Config): void {
       },
       claimCheckinOf: async (accountId: string) => {
         const selectedCredential = await store.current()
-        const bound = selectedCredential !== undefined && traeAccountId(selectedCredential) === accountId
+        const bound = selectedCredential !== undefined && traeAccountIdMatches(selectedCredential, accountId)
         const client = bound
           ? usageClient
           : (() => {
@@ -1415,6 +1447,7 @@ export function apply(ctx: Context, config: Config): void {
         return { claim, checkin }
       },
       discoverModels: async (signal?: AbortSignal): Promise<readonly TraeModelInfo[]> => {
+        const generation = discoveryGenerations.get(panel) ?? 0
         // The Remote /models directory is the model skeleton (display id, name,
         // context, credit, reasoning). get_detail_param only supplies the real
         // llm_utils_chat config_name for models whose display id differs from
@@ -1434,22 +1467,21 @@ export function apply(ctx: Context, config: Config): void {
           solo.fetchModels(signal),
           officialRoster.fetch(signal),
         ])
-        // A `config_source: 2` row is a model a TENANT console configured; it
-        // bills the tenant pool, and this build serves the consumer pool only,
-        // so those rows are never promoted.
+        // This fork serves the consumer pool only; tenant console rows bill a pool we do not serve.
         const merged = mergeTraeModelSources(remote, wireModels, { allowTenantConfigured: false })
-        // A row whose function is a NON-chat roster (solo_agent, builder_v3) is
-        // not callable through llm_utils_chat BY THAT FUNCTION — asking answers
-        // 4011/4001. The row is KEPT and only the function is cleared, so the
-        // bridge falls back to the default chat function. Dropping it would
-        // re-hide the nine `solo_agent`-only models issue #19 was opened about
-        // (gpt-5.5, gpt-5.6-*, gpt-6-astra, glm-5.2, kimi-k2.7-code,
-        // Dola-Seed-2.0-Code, deepseek-v4-flash-0731) precisely on a restricted
-        // network, where the directory group is the only attribution there is —
-        // and those models DO answer under the default function (measured). See
-        // `withChatCallableFunctions` for the full trail.
-        const callable = withChatCallableFunctions(merged, TRAE_DIRECTORY_FUNCTIONS[region])
-        const chatFunctions = TRAE_DIRECTORY_FUNCTIONS[region]
+        // CN main conversation runs on agent-v5 / agent-v3 (solo_agent roster); legacy-only
+        // functions are filtered out of the transport roster exactly as upstream 4.20.x does.
+        const directoryFunctions = TRAE_AGENT_V3_DIRECTORY_FUNCTIONS
+        const transportRows = wireModels.length > 0
+          ? merged.filter(model => model.wireFunction === undefined || model.wireFunction === 'solo_agent')
+          : merged
+        if (transportRows.length !== merged.length) {
+          ctx.logger.warn(`hiding ${merged.length - transportRows.length} CN model(s) pinned to legacy-only functions`, {
+            ids: merged.filter(model => !transportRows.includes(model)).map(model => model.id),
+          })
+        }
+        const callable = withChatCallableFunctions(transportRows, directoryFunctions)
+        const chatFunctions: readonly string[] = directoryFunctions
         for (const model of merged) {
           if (model.wireFunction === undefined || chatFunctions.includes(model.wireFunction)) continue
           ctx.logger.warn(`model directory row is pinned to a non-chat function and will be called through the default chat function instead: ${model.id} (pinned to function ${model.wireFunction})`)
@@ -1490,6 +1522,7 @@ export function apply(ctx: Context, config: Config): void {
         // they are not callable through the function we would send, and leaving
         // their keys in place would resurrect them from a saved catalog on the
         // very next settings write.
+        if ((discoveryGenerations.get(panel) ?? 0) !== generation) throw new TraeStaleDiscoveryError(panel)
         wire.callableKeys.clear()
         for (const model of visible) {
           wire.callableKeys.add(model.id.trim().toLowerCase())
@@ -1581,6 +1614,16 @@ export function apply(ctx: Context, config: Config): void {
       wireResolver,
       identity,
       routeOf: provider => routeOfTraeProvider(provider) ?? 'solo',
+    }
+    // Every discovery path shares one queue per panel. Startup, host refreshes,
+    // manual refreshes and binding-change refreshes must not race while writing
+    // wireState/latestDiscovery for different credentials.
+    const discover = stacks[panel].discoverModels.bind(stacks[panel])
+    let discoveryQueue: Promise<void> = Promise.resolve()
+    stacks[panel].discoverModels = (signal?: AbortSignal): Promise<readonly TraeModelInfo[]> => {
+      const result = discoveryQueue.then(() => discover(signal))
+      discoveryQueue = result.then(() => undefined, () => undefined)
+      return result
     }
   }
   /**
@@ -1707,12 +1750,15 @@ export function apply(ctx: Context, config: Config): void {
   const poolMembersOf = async (panel: TraePanel): Promise<readonly TraePoolMember[]> => {
     const probes = await readTraePoolProbes(poolKeyOfPanel(panel))
     const choices = await stacks[panel].store.accounts()
+    const aliases = await stacks[panel].store.accountIdAliases()
     const members = await Promise.all(choices.map(async choice => {
       const credits = await poolCreditsOfAccount(panel, choice.id).catch((): undefined => undefined)
+      const legacyIds = [...aliases].filter(([, canonical]) => canonical === choice.id).map(([id]) => id)
+      const probe = probes[choice.id] ?? legacyIds.map(id => probes[id]).find(value => value !== undefined)
       return {
         account: { id: choice.id, accountName: choice.accountName },
         ...credits === undefined ? {} : { credits },
-        ...probes[choice.id] === undefined ? {} : { probe: probes[choice.id] },
+        ...probe === undefined ? {} : { probe },
         ...choice.tokenExpiresAtMs === undefined ? {} : { tokenExpiresAtMs: choice.tokenExpiresAtMs },
       } satisfies TraePoolMember
     }))
@@ -1737,6 +1783,13 @@ export function apply(ctx: Context, config: Config): void {
     return names
   }
 
+  /** Saved pool ids, migrated through UID-fusion aliases to current ids. */
+  const canonicalPoolMemberIdsOf = async (panel: TraePanel, stored: TraePanel = panel, ids?: readonly string[]): Promise<string[]> => {
+    const saved = ids ?? poolPreferencesOf(stored).memberAccountIds ?? []
+    const aliases = await stacks[panel].store.accountIdAliases()
+    return [...new Set(saved.map(id => aliases.get(id) ?? id))]
+  }
+
   /**
    * The accounts a batch runs on: the SAVED member list, narrowed to what this
    * machine can still reach, in the user's own order.
@@ -1746,7 +1799,7 @@ export function apply(ctx: Context, config: Config): void {
    * is already shown by the table above it.
    */
   const poolTargetsOf = async (panel: TraePanel): Promise<{ accountId: string; accountName: string }[]> => {
-    const saved = poolPreferencesOf(panel).memberAccountIds ?? []
+    const saved = await canonicalPoolMemberIdsOf(panel)
     const names = await poolMemberNamesOf(panel)
     return effectiveMembersOf(saved, new Set(Object.keys(names)))
       .map(accountId => ({ accountId, accountName: names[accountId] ?? '' }))
@@ -1845,13 +1898,16 @@ export function apply(ctx: Context, config: Config): void {
   async function localPoolMembers(panel: TraePanel): Promise<readonly TraePoolMember[]> {
     const probes = await readTraePoolProbes(poolKeyOfPanel(panel)).catch((): Record<string, TraePoolProbe> => ({}))
     const choices = await stacks[panel].store.accounts().catch(() => [])
+    const aliases = await stacks[panel].store.accountIdAliases().catch(() => new Map<string, string>())
     const cache = poolCreditCache[panel]
     return choices.map(choice => {
-      const credits = cache.get(choice.id)
+      const legacyIds = [...aliases].filter(([, canonical]) => canonical === choice.id).map(([id]) => id)
+      const credits = cache.get(choice.id) ?? legacyIds.map(id => cache.get(id)).find(value => value !== undefined)
+      const probe = probes[choice.id] ?? legacyIds.map(id => probes[id]).find(value => value !== undefined)
       return {
         account: { id: choice.id, accountName: choice.accountName },
         ...credits === undefined ? {} : { credits },
-        ...probes[choice.id] === undefined ? {} : { probe: probes[choice.id] },
+        ...probe === undefined ? {} : { probe },
         ...choice.tokenExpiresAtMs === undefined ? {} : { tokenExpiresAtMs: choice.tokenExpiresAtMs },
       } satisfies TraePoolMember
     })
@@ -1868,7 +1924,7 @@ export function apply(ctx: Context, config: Config): void {
     tried: readonly string[] = [],
   ): Promise<readonly TraePoolMember[]> {
     const members = await localPoolMembers(panel)
-    const saved = poolPreferencesOf(panel).memberAccountIds ?? []
+    const saved = await canonicalPoolMemberIdsOf(panel)
     return billableMembers(members, saved, tried)
   }
 
@@ -1954,9 +2010,11 @@ export function apply(ctx: Context, config: Config): void {
         return credential
       },
       identity: () => stack.identity(),
+
+      agentV3: true,
       log: (message, detail) => ctx.logger.warn(message, detail),
     })
-    return { accountId, client: new TraeSoloBridge(client, stack.catalog, stack.wireResolver, (message, detail) => ctx.logger.warn(message, detail)) }
+    return { accountId, client: new TraeSoloBridge(client, stack.catalog, stack.wireResolver, (message, detail) => ctx.logger.warn(message, detail), () => cacheUsageBackfillEnabled(current())) }
   }
 
   /**
@@ -1972,7 +2030,7 @@ export function apply(ctx: Context, config: Config): void {
     kind: TraeUpstreamErrorKind,
     message: string,
   ): Promise<void> {
-    const outcome = POOL_OUTCOME_BY_KIND[kind]
+    const outcome = poolOutcomeForFailure(kind, message)
     if (outcome === undefined) return
     await writeTraePoolProbes(poolKeyOfPanel(panel), {
       [accountId]: { outcome, atMs: Date.now(), source: 'live-request', message: `${kind}: ${message}` },
@@ -2048,11 +2106,13 @@ export function apply(ctx: Context, config: Config): void {
           return credential
         },
         identity: () => stack.identity(),
+
+        agentV3: true,
         log: (message, detail) => ctx.logger.warn(message, detail),
       })
       // The wire resolver is the stack's live one, so a display id resolves to the
       // same config_name a real chat would use.
-      const bridge = new TraeSoloBridge(client, stack.catalog, stack.wireResolver, (message, detail) => ctx.logger.warn(message, detail))
+      const bridge = new TraeSoloBridge(client, stack.catalog, stack.wireResolver, (message, detail) => ctx.logger.warn(message, detail), () => cacheUsageBackfillEnabled(current()))
       const chat = (body: string, signal?: AbortSignal): Promise<TraeChatResult> => bridge.chatStream(body, signal)
       bridges.set(accountId, chat)
       return chat
@@ -2106,8 +2166,9 @@ export function apply(ctx: Context, config: Config): void {
     return {
       preferences: stored => poolPreferencesOf(stored),
       members: stored => poolMembersOf(stored),
+      canonicalAccountIds: (stored, ids) => canonicalPoolMemberIdsOf(panel, stored, ids),
       effectiveMemberAccountIds: async stored => {
-        const saved = poolPreferencesOf(stored).memberAccountIds ?? []
+        const saved = await canonicalPoolMemberIdsOf(panel, stored)
         return effectiveMembersOf(saved, new Set((await poolMembersOf(stored)).map(member => member.account.id)))
       },
       memberNames: async stored => {
@@ -2249,6 +2310,7 @@ export function apply(ctx: Context, config: Config): void {
     pool: {
       preferences: panel => poolPreferencesOf(panel),
       members: panel => poolMembersOf(panel),
+      canonicalAccountIds: (panel, ids) => canonicalPoolMemberIdsOf(panel, panel, ids),
       // Issue #77: the first-paint source. Same roster, without the per-account
       // balance read — a member whose credits were never measured simply carries
       // none, which the card renders as `—` and the next full document corrects.
@@ -2260,7 +2322,7 @@ export function apply(ctx: Context, config: Config): void {
         return names
       },
       effectiveMemberAccountIds: async panel => {
-        const saved = poolPreferencesOf(panel).memberAccountIds ?? []
+        const saved = await canonicalPoolMemberIdsOf(panel)
         return effectiveMembersOf(saved, new Set((await poolMembersOf(panel)).map(member => member.account.id)))
       },
       memberNames: panel => poolMemberNamesOf(panel),
@@ -2460,8 +2522,8 @@ export function apply(ctx: Context, config: Config): void {
     if (id === undefined) return
     try {
       for (const region of REGION_KEYS) {
-        const accounts = await stacks[region].store.accounts()
-        if (accounts.some(account => account.id === id)) {
+        const aliases = await stacks[region].store.accountIdAliases()
+        if (aliases.has(id)) {
           legacyAccountRegion = region
           applySelection(current())
           return
@@ -2598,14 +2660,87 @@ export function apply(ctx: Context, config: Config): void {
     })
   })
 
+  let stopped = false
+  const bindingSignatures = new Map<TraePanel, string>()
+  const rediscoverTimers = new Map<TraePanel, ReturnType<typeof setTimeout>>()
+  const rediscoverPending = new Set<TraePanel>()
+  const rediscoverInflight = new Set<TraePanel>()
+  const bindingSignatureOf = (value: Config, panel: TraePanel): string => JSON.stringify([
+    unwrapVolatile(value.authFile),
+    unwrapVolatile(value.edition),
+    effectiveAccountFor(panel, value),
+  ])
+  for (const panel of TRAE_PANELS) bindingSignatures.set(panel, bindingSignatureOf(current(), panel))
+  const schedulePanelDiscovery = (panel: TraePanel): void => {
+    rediscoverPending.add(panel)
+    if (rediscoverTimers.has(panel)) return
+    const timer = setTimeout(() => {
+      rediscoverTimers.delete(panel)
+      if (stopped) return
+      rediscoverPending.delete(panel)
+      if (rediscoverInflight.has(panel)) {
+        schedulePanelDiscovery(panel)
+        return
+      }
+      rediscoverInflight.add(panel)
+      void (async () => {
+        try {
+          const models = await stacks[panel].discoverModels()
+          if (stopped) return
+          stacks[panel].catalog.set(derive(current(), models, panel))
+          stacks[panel].invalidateAdapter()
+        } catch (error: unknown) {
+          if (!stopped) ctx.logger.warn(`dsh-connect-trae: model directory refresh after account binding change failed`, error)
+        } finally {
+          rediscoverInflight.delete(panel)
+          if (rediscoverPending.has(panel)) schedulePanelDiscovery(panel)
+        }
+      })()
+    }, 250)
+    rediscoverTimers.set(panel, timer)
+  }
+  const credentialSignatures = new Map<TraePanel, string>()
+  const reconcileCredentialChanges = async (): Promise<void> => {
+    for (const panel of TRAE_PANELS) {
+      if (stopped || !regionEnabled(current(), panel)) continue
+      try {
+        const credential = await stacks[panel].store.boundCredential()
+        const signature = credential === undefined ? 'signed-out' : JSON.stringify([
+          traeAccountId(credential), credential.expiresAtMs, credential.refreshExpiresAtMs, credential.source,
+          credential.uidFusionInfo,
+        ])
+        const previous = credentialSignatures.get(panel)
+        credentialSignatures.set(panel, signature)
+        if (previous !== undefined && previous !== signature) {
+          discoveryGenerations.set(panel, (discoveryGenerations.get(panel) ?? 0) + 1)
+          schedulePanelDiscovery(panel)
+        }
+      } catch {
+        // A transient read failure is not evidence that the account changed.
+      }
+    }
+  }
+  const credentialReconcileTimer = setInterval(() => { void reconcileCredentialChanges() }, 5 * 60_000)
+  void reconcileCredentialChanges()
+
   // 0.1.7 hands volatile values back as live references and announces each
   // write on this event, so the selections are re-read after one — the live
   // references resolve to the updated document, which is how `current()` picks
   // a card write up without a `setSource` hook (there is none on 0.1.7).
   ;(ctx as unknown as { on(name: string, listener: () => void): unknown })
     .on('loader/volatile-update', () => {
-      applySelection(current())
-      syncTraeDrawImageTool(current())
+      const value = current()
+      applySelection(value)
+      syncTraeDrawImageTool(value)
+      for (const panel of TRAE_PANELS) {
+        const signature = bindingSignatureOf(value, panel)
+        const previous = bindingSignatures.get(panel)
+        bindingSignatures.set(panel, signature)
+        if (previous !== undefined && previous !== signature && regionEnabled(value, panel)) {
+          discoveryGenerations.set(panel, (discoveryGenerations.get(panel) ?? 0) + 1)
+          schedulePanelDiscovery(panel)
+        }
+      }
     })
 
   const automaticCheckin = createAutoCheckin({
@@ -2624,9 +2759,12 @@ export function apply(ctx: Context, config: Config): void {
     return () => { clearInterval(timer); automaticCheckin.stop() }
   })
 
-  let stopped = false
   ctx.effect(() => () => {
     stopped = true
+    clearInterval(credentialReconcileTimer)
+    for (const timer of rediscoverTimers.values()) clearTimeout(timer)
+    rediscoverTimers.clear()
+    rediscoverPending.clear()
     for (const panel of TRAE_PANELS) void stacks[panel].shim.close()
   })
 
@@ -2658,6 +2796,9 @@ export function apply(ctx: Context, config: Config): void {
           // save must reach the very next request, and the config document it
           // reads is rebuilt by the loader on each volatile update.
           defaultEfforts: () => thinkingEffortsOf(current(), panel),
+          streamIdleTimeoutMs: () => unwrapVolatile(current().streamIdleTimeoutMs) ?? 300_000,
+          retryPolicy: () => unwrapVolatile(current().retryPolicy),
+          onProfileError: error => ctx.logger.warn('dsh-connect-trae: invalid runtime profile config; keeping the last valid policy', error),
         })
         stack.invalidateAdapter = () => {
           trae.invalidate()

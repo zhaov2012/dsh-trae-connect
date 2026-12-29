@@ -6,7 +6,10 @@ import type { ToolCallDefect, ToolCallDraft } from './tool-call-completeness.ts'
 import { describeFetchError } from './fetch-error.ts'
 import { TraeStreamFailure } from './upstream.ts'
 import type { TraeCatalog } from './catalog.ts'
-import type { TraeChatResult, TraeUpstreamClient, TraeUpstreamErrorKind } from './upstream.ts'
+import type { TraeChatResult, TraeSessionUsage, TraeUpstreamClient, TraeUpstreamErrorKind } from './upstream.ts'
+
+/** Billing-side cache lookup passed to the bridge (issue #136). */
+export type TraeSessionUsageLookup = (sessionId: string, signal?: AbortSignal) => Promise<TraeSessionUsage | undefined>
 
 interface OpenAIToolCallDelta {
   index: number
@@ -78,6 +81,7 @@ export interface TraeFailure {
  *    rate-limit wording, so one stray "quota" would mis-file it as unretryable.
  */
 const TRAE_ERROR_HINTS: Readonly<Record<number, string>> = {
+  1001: 'Trae could not authenticate the request; the stored credential needs to be refreshed or replaced',
   3004: 'Trae throttled the shared request queue for this account (a rate limit, not the credit balance)',
   4017: 'Trae temporarily restricted this account through risk control',
   1005: 'Trae requires a paid plan for this model; the current account\'s plan does not cover it',
@@ -117,9 +121,12 @@ const PROMO_IDENTITY_HINT = 'Trae refused a new-user promo model because the req
 /** A readable message for an in-stream Trae failure, with its code preserved. */
 export function describeTraeFailure(failure: TraeFailure): string {
   const plan = traeErrorPlan(failure.extra)
+  const incomplete = typeof failure.extra === 'object' && failure.extra !== null
+    && (failure.extra as { agentV3Incomplete?: unknown }).agentV3Incomplete === true
   const hint = failure.code === 2001 && /promo request identity/i.test(failure.message)
     ? PROMO_IDENTITY_HINT
-    : failure.code === undefined ? 'Trae refused the request' : TRAE_ERROR_HINTS[failure.code] ?? 'Trae refused the request'
+    : incomplete ? 'Trae returned an incomplete response'
+      : failure.code === undefined ? 'Trae refused the request' : TRAE_ERROR_HINTS[failure.code] ?? 'Trae refused the request'
   const parts = [
     hint,
     ...plan === undefined ? [] : [`plan ${plan}`],
@@ -165,9 +172,30 @@ export function describeTraeFailure(failure: TraeFailure): string {
  * condition that is retryable by definition.
  */
 function classifyTraeFailure(failure: TraeFailure): { status: number; kind: TraeUpstreamErrorKind } {
+  if (typeof failure.extra === 'object' && failure.extra !== null) {
+    const continuationKind = (failure.extra as { v5ContinuationKind?: unknown }).v5ContinuationKind
+    if (continuationKind === 'authentication') return { status: 401, kind: 'authentication' }
+    if (continuationKind === 'soft_rate') return { status: 429, kind: 'soft_rate' }
+    if (continuationKind === 'server') return { status: 502, kind: 'server' }
+    if (continuationKind === 'client') return { status: 400, kind: 'client' }
+  }
+  if (typeof failure.extra === 'object' && failure.extra !== null
+    && ((failure.extra as { v5Stall?: unknown }).v5Stall === true || (failure.extra as { v5StreamError?: unknown }).v5StreamError === true)) {
+    return { status: 502, kind: 'server' }
+  }
+  if (isAgentV3IncompleteFailure(failure)) {
+    return { status: 502, kind: 'server' }
+  }
+  if (failure.code === 1001) return { status: 401, kind: 'authentication' }
   if (failure.code === 1005 || failure.code === 4008) return { status: 402, kind: 'hard_credit' }
   if (failure.code === 3004 || failure.code === 4011 || failure.code === 4017) return { status: 429, kind: 'soft_rate' }
   return { status: 400, kind: 'client' }
+}
+
+/** Whether an empty upstream turn is safe to replay before any bytes reach the client. */
+function isAgentV3IncompleteFailure(failure: TraeFailure): boolean {
+  return typeof failure.extra === 'object' && failure.extra !== null
+    && (failure.extra as { agentV3Incomplete?: unknown }).agentV3Incomplete === true
 }
 
 /**
@@ -318,11 +346,60 @@ function reportTruncatedToolCall(
   })
 }
 
+/**
+ * Bounded budget for the optional billing lookup (issue #136).
+ *
+ * The SSE `token_usage` event is preferred whenever it reports a nonzero cache
+ * read; this path only runs for turns where SSE says zero, and is capped at
+ * two attempts / 1.5s total. A healthy cache report never pays for it.
+ */
+const CACHE_USAGE_BACKFILL_BUDGET_MS = 1_500
+const CACHE_USAGE_BACKFILL_ATTEMPTS = 2
+const CACHE_USAGE_BACKFILL_RETRY_DELAY_MS = 300
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/**
+ * Resolve within `budgetMs`, or return undefined without rejecting.
+ *
+ * The caller's lookup already swallows transport errors; this timer is the
+ * second line of defence so a broken billing endpoint can never hold the final
+ * usage chunk — and therefore the turn — open indefinitely.
+ */
+function withinDeadline<T>(promise: Promise<T>, budgetMs: number): Promise<T | undefined> {
+  if (budgetMs <= 0) return Promise.resolve(undefined)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    promise,
+    new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), budgetMs)
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
+}
+
+/** The billing record is usable only when it describes THIS exact SSE turn. */
+function usableSessionUsage(
+  candidate: TraeSessionUsage | undefined,
+  inputTokens: number,
+  outputTokens: number,
+): candidate is TraeSessionUsage {
+  if (candidate === undefined) return false
+  if (candidate.inputTokens !== inputTokens || candidate.outputTokens !== outputTokens) return false
+  if (!Number.isFinite(candidate.cacheReadTokens) || candidate.cacheReadTokens < 0 || candidate.cacheReadTokens > inputTokens) return false
+  if (candidate.cacheWriteTokens !== undefined
+    && (!Number.isFinite(candidate.cacheWriteTokens) || candidate.cacheWriteTokens < 0)) return false
+  return true
+}
+
 /** Convert Trae's named SSE events into OpenAI chat-completion SSE chunks. */
-export function bridgeTraeSoloStream(response: Response, model: string): Response {
+export function bridgeTraeSoloStream(response: Response, model: string, sessionUsage?: TraeSessionUsageLookup): Response {
   const source = response.body
   if (source === null) return new Response(null, { status: 502 })
-  return bridgeTraeSource(source, model)
+  return bridgeTraeSource(source, model, undefined, sessionUsage)
 }
 
 /** {@link bridgeTraeSoloStream} over an already-opened byte stream. */
@@ -330,6 +407,7 @@ function bridgeTraeSource(
   source: ReadableStream<Uint8Array>,
   model: string,
   log?: (message: string, detail?: unknown) => void,
+  sessionUsage?: TraeSessionUsageLookup,
 ): Response {
   const id = `chatcmpl-${randomUUID().replaceAll('-', '').slice(0, 24)}`
   const created = Math.floor(Date.now() / 1000)
@@ -352,6 +430,12 @@ function bridgeTraeSource(
   // `prompt_tokens_details` nests the cache breakdown, so the value type is
   // widened beyond `number` rather than narrowing the cache fields away.
   let usage: Record<string, unknown> | undefined
+  /**
+   * `metadata.session_id`, captured when the upstream sends it. The billing
+   * lookup below addresses the record by this id, so it must come from the
+   * same stream and must never be guessed.
+   */
+  let sessionId: string | undefined
 
   const chunk = (delta: Record<string, unknown>, finishReason: string | null = null): Uint8Array => encoder.encode(`data: ${JSON.stringify({
     id,
@@ -362,10 +446,61 @@ function bridgeTraeSource(
     ...usage === undefined ? {} : { usage },
   })}\n\n`)
 
+  /**
+   * Fill a zero SSE cache counter from Trae's billing record (issue #136).
+   *
+   * The SSE `token_usage` event sometimes reports `cache_read_input_tokens: 0`
+   * while the commercial record for the same `session_id` has the real
+   * `cache_read_token`. Only this exact condition triggers a lookup:
+   *
+   * - an SSE usage object exists and `prompt_tokens_details.cached_tokens` is 0;
+   * - the stream carried `metadata.session_id`;
+   * - the caller opted in (`cacheUsageBackfill`) and the upstream exposes
+   *   `sessionUsage()`.
+   *
+   * The billing record is applied only when its input/output counters match
+   * the SSE usage exactly, and it never overwrites a nonzero SSE cache value.
+   * Every failure — transport, timeout, malformed record, mismatch — returns
+   * silently and leaves the original usage untouched.
+   */
+  const backfillCacheUsage = async (): Promise<void> => {
+    if (usage === undefined || sessionId === undefined || sessionUsage === undefined) return
+    const rawDetails = usage['prompt_tokens_details']
+    if (typeof rawDetails !== 'object' || rawDetails === null || Array.isArray(rawDetails)) return
+    const details = rawDetails as Record<string, unknown>
+    if (details['cached_tokens'] !== 0) return
+    const inputTokens = usage['prompt_tokens']
+    const outputTokens = usage['completion_tokens']
+    if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return
+    const id = sessionId
+    const deadline = Date.now() + CACHE_USAGE_BACKFILL_BUDGET_MS
+    for (let attempt = 0; attempt < CACHE_USAGE_BACKFILL_ATTEMPTS; attempt += 1) {
+      if (attempt > 0) {
+        const waitMs = Math.min(CACHE_USAGE_BACKFILL_RETRY_DELAY_MS, deadline - Date.now())
+        if (waitMs <= 0) return
+        await sleep(waitMs)
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return
+      const request = (async () => sessionUsage(id, AbortSignal.timeout(remaining)))()
+        .catch(() => undefined)
+      const candidate = await withinDeadline(request, remaining)
+      if (!usableSessionUsage(candidate, inputTokens, outputTokens)) continue
+      const nextDetails: Record<string, unknown> = { ...details, cached_tokens: candidate.cacheReadTokens }
+      const existingWrite = nextDetails['cache_write_tokens']
+      if ((typeof existingWrite !== 'number' || existingWrite === 0)
+        && candidate.cacheWriteTokens !== undefined && candidate.cacheWriteTokens > 0) {
+        nextDetails['cache_write_tokens'] = candidate.cacheWriteTokens
+      }
+      usage = { ...usage, prompt_tokens_details: nextDetails }
+      return
+    }
+  }
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const reader = source.getReader()
-      const consume = (event: ReturnType<SseDecoder['push']>[number]): void => {
+      const consume = async (event: ReturnType<SseDecoder['push']>[number]): Promise<void> => {
         const decoded = decodeTraeEvent(event)
         if (decoded.type === 'unknown') {
           const failure = traeFailureOf(decoded)
@@ -396,9 +531,10 @@ function bridgeTraeSource(
         }
         if (decoded.type === 'diagnostic') {
           // Issue #67: record what the upstream said about prompt caching.
-          // `prompt_cache_pool_record: null` is the upstream telling us it
-          // attached NO cache pool to this request — which is exactly the
-          // condition that makes a 0% cache rate correct rather than a bug.
+          // `prompt_cache_pool_record: null` alone does NOT establish "no
+          // cache": issue #136 showed a zero SSE cache counter for a request
+          // that the billing record proved was served from cache. The field
+          // remains a diagnostic, not a verdict on the numbers.
           if (decoded.promptCachePoolRecord !== undefined || decoded.pipeline !== undefined) {
             log?.('dsh-trae-connect: upstream request diagnostics', {
               model,
@@ -406,6 +542,14 @@ function bridgeTraeSource(
               pipeline: decoded.pipeline,
               providerModelName: decoded.providerModelName,
             })
+          }
+          // Issue #136: the billing lookup addresses the record by the id the
+          // upstream echoed in this exact metadata frame.
+          if (event.event === 'metadata') {
+            try {
+              const metadata = JSON.parse(event.data) as Record<string, unknown>
+              if (typeof metadata['session_id'] === 'string' && metadata['session_id'] !== '') sessionId = metadata['session_id']
+            } catch { /* malformed metadata is already a diagnostic-only frame */ }
           }
           return
         }
@@ -451,6 +595,7 @@ function bridgeTraeSource(
             }
             const decided = decideFinishReason(decoded.finishReason, toolCallDrafts)
             reportTruncatedToolCall(decided, decoded.finishReason, toolCallDrafts, model, log)
+            await backfillCacheUsage()
             controller.enqueue(chunk({}, decided.reason))
           }
         }
@@ -459,9 +604,9 @@ function bridgeTraeSource(
         while (true) {
           const next = await reader.read()
           if (next.done) break
-          for (const event of sse.push(decoder.decode(next.value, { stream: true }))) consume(event)
+          for (const event of sse.push(decoder.decode(next.value, { stream: true }))) await consume(event)
         }
-        for (const event of sse.finish()) consume(event)
+        for (const event of sse.finish()) await consume(event)
         if (upstreamError !== undefined && !upstreamEnded) {
           controller.error(upstreamError)
           return
@@ -477,6 +622,7 @@ function bridgeTraeSource(
           emittedFinishReason = true
           const decided = decideFinishReason(undefined, toolCallDrafts)
           reportTruncatedToolCall(decided, undefined, toolCallDrafts, model, log)
+          await backfillCacheUsage()
           controller.enqueue(chunk({}, decided.reason))
         }
         controller.enqueue(encoder.encode('data: [DONE]\n\n'))
@@ -514,6 +660,135 @@ const PEEK_MAX_BYTES = 262_144
  * as it arrives, which is the behaviour every queue had before this change.
  */
 const PEEK_SETTLE_MS = 2_500
+
+/**
+ * One complete DSML tag, in every spelling the upstream has been seen to emit.
+ *
+ * DeepSeek's V4 family calls tools with its own markup language instead of the
+ * structured `tool_calls` field, and when the surrounding protocol loses the
+ * opening half of that markup only the closing tags arrive — as ordinary
+ * assistant TEXT (issue #118). The bars are FULLWIDTH `｜` (U+FF5C) in what Trae
+ * relayed, single `｜` in DeepSeek's own tokenizer, and ASCII `|` after a
+ * gateway that re-encodes; all three are matched so the detector does not
+ * depend on which transport carried the bytes.
+ */
+const DSML_COMPLETE_TAG = /^<(?:\/)?(?:｜{1,2}|\|{1,2})\s*DSML\s*(?:｜{1,2}|\|{1,2})[^<>]*>/u
+
+/**
+ * The same tag cut off before its `>`.
+ *
+ * Only ever allowed as the LAST piece of the text: it is the tag the upstream
+ * was still writing when it stopped, and a half-written tag in the middle would
+ * mean the answer is prose with markup in it, which is not this defect.
+ */
+const DSML_PARTIAL_TAG = /^<(?:\/)?(?:｜{1,2}|\|{1,2})\s*DSML\s*(?:｜{1,2}|\|{1,2})[^<>]*$/u
+
+/**
+ * A DSML tag that may still be arriving, matched as a PREFIX.
+ *
+ * Used by the peek, not by the final verdict: at this point the text is only
+ * the head of the answer, so "could this still become markup?" is the question
+ * that decides whether to keep reading. Every piece after `<` is optional so a
+ * single `<` counts — and that costs at most one more chunk, because the next
+ * byte decides it.
+ */
+const DSML_TAG_PREFIX = /^<(?:\/)?(?:\|{0,2})(?:[Dd][Ss]?[Mm]?[Ll]?)?(?:\s*\|{0,2})?[^<>]*$/u
+
+/**
+ * How much text the peek will hold while it is still undecided.
+ *
+ * A residue is a few dozen characters; this bound exists so a pathological
+ * answer that opens with `<` and never closes a tag cannot hold the response
+ * headers. Past it the text is treated as a real answer and streams at once.
+ */
+const DSML_RESIDUE_MAX_CHARS = 512
+
+/**
+ * An attribute assignment inside a tag (`name="read"`, `args='{}'`).
+ *
+ * Its presence is what separates issue #118's residue from a REAL tool call
+ * written in the same markup: `</｜｜DSML｜｜ invoke>` carries nothing, while
+ * `<｜｜DSML｜｜ invoke name="read" args="{}">` carries the whole call. Discarding
+ * the second as residue would throw away a tool call that was never re-issued,
+ * so a tag with any attribute disqualifies the answer outright.
+ */
+const DSML_ATTRIBUTE = /\b[A-Za-z_][\w-]*\s*=/u
+
+/**
+ * Whether `text` is nothing but DSML markup.
+ *
+ * Issue #118: when this is true the turn was WASTED — the upstream reported
+ * `finish_reason: "stop"` with no `tool_calls`, so nothing downstream can tell
+ * it apart from a model that answered with an empty message. The agent loop
+ * ends, and the residue is written into the history where it reinforces itself.
+ *
+ * The bridge cannot repair the markup: the opening tags never arrived, so there
+ * is nothing to re-parse. Recognising it is what makes a retry possible.
+ *
+ * Whitespace between tags is ignored, because the upstream emits the tags on
+ * their own lines. Anything else — prose before, after, or between them — makes
+ * this false: a turn that also answered was not wasted, and retrying it would
+ * duplicate work. Neither does a tag carrying attributes (see
+ * {@link DSML_ATTRIBUTE}): that markup still holds a name and arguments, so the
+ * answer is a tool call the bridge must not discard.
+ */
+export function looksLikeDsmlResidue(text: string): boolean {
+  let rest = text.trim()
+  if (rest === '') return false
+  let tags = 0
+  while (rest !== '') {
+    const complete = DSML_COMPLETE_TAG.exec(rest)
+    if (complete !== null) {
+      if (DSML_ATTRIBUTE.test(complete[0])) return false
+      tags += 1
+      rest = rest.slice(complete[0].length).trimStart()
+      continue
+    }
+    // A half-written tag that already carries an attribute is a call being
+    // written, not the tail of a residue.
+    if (DSML_ATTRIBUTE.test(rest)) return false
+    return tags > 0 && DSML_PARTIAL_TAG.test(rest)
+  }
+  return tags > 0
+}
+
+/**
+ * Whether the head of an answer could still turn out to be DSML markup.
+ *
+ * Deliberately looser than {@link looksLikeDsmlResidue}: it is asked while the
+ * answer is still arriving, so a tag that is still being written counts — even a
+ * bare `<`. The cost of being wrong is one more chunk read; the cost of being
+ * too strict is missing the defect entirely.
+ *
+ * It has to consume COMPLETE tags, not just look at the head. An earlier version
+ * tested the whole accumulated text against {@link DSML_TAG_PREFIX}, which does
+ * not admit `>` — so the first finished tag (`</｜｜DSML｜｜ invoke>`) already read
+ * as "not residue", the peek released, `done` had not arrived yet, and
+ * `residueOnly` was false for every stream that delivered the residue in more
+ * than one network chunk. Every residue fixture joined all deltas into a single
+ * chunk, which hid it: only then did `done` land before the release. Real
+ * streams send one delta per chunk.
+ */
+function couldBeDsmlResidue(text: string): boolean {
+  if (text.length > DSML_RESIDUE_MAX_CHARS) return false
+  let rest = text.trimStart()
+  while (rest !== '') {
+    const complete = DSML_COMPLETE_TAG.exec(rest)
+    if (complete !== null) {
+      // A tag that already carries an attribute is a real tool call being
+      // written out; there is nothing left to decide, so release at once.
+      if (DSML_ATTRIBUTE.test(complete[0])) return false
+      rest = rest.slice(complete[0].length).trimStart()
+      continue
+    }
+    if (DSML_ATTRIBUTE.test(rest)) return false
+    return DSML_TAG_PREFIX.test(rest)
+  }
+  // Every tag so far is markup with no attributes: still undecided, because a
+  // residue is only confirmed at `done`. Keeping the peek open here is what
+  // makes the verdict possible at all.
+  return true
+}
 
 /** One `reader.read()` result, named here because the DOM lib is not in scope. */
 type ReadableStreamReadResultOf = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']>>
@@ -604,7 +879,8 @@ function replayTraeSource(
  * healthy answer keeps streaming with no buffering beyond the first event.
  */
 async function openTraeSource(response: Response): Promise<
-  { ok: true; source: ReadableStream<Uint8Array> } | { ok: false; status: number; kind: TraeUpstreamErrorKind; message: string }
+  | { ok: true; source: ReadableStream<Uint8Array>; residueOnly: boolean }
+  | { ok: false; status: number; kind: TraeUpstreamErrorKind; message: string }
 > {
   const body = response.body
   if (body === null) return { ok: false, status: 502, kind: 'server', message: 'Trae upstream returned no response body' }
@@ -615,6 +891,19 @@ async function openTraeSource(response: Response): Promise<
   let bytes = 0
   let ended = false
   let pending: Promise<ReadableStreamReadResultOf> | undefined
+  /**
+   * The assistant text seen so far, and what came with it.
+   *
+   * Issue #118: the residue is TEXT, so the peek's old rule — "the first
+   * `delta` means the answer started, stop looking" — stopped exactly one event
+   * too early to see it. Holding the text lets the peek ask a different
+   * question: is this answer still indistinguishable from DSML markup? A real
+   * answer diverges on its first character and is released immediately, so the
+   * extra buffering costs a healthy turn nothing.
+   */
+  let text = ''
+  let sawToolCall = false
+  let sawFinish = false
   /**
    * Absolute deadline for the extra wait, fixed the FIRST time Trae
    * acknowledges the request.
@@ -653,7 +942,41 @@ async function openTraeSource(response: Response): Promise<
         const failure = traeFailureOf(decoded)
         if (failure !== undefined) {
           await reader.cancel().catch(() => {})
-          return { ok: false, ...classifyTraeFailure(failure), message: describeTraeFailure(failure) }
+          return {
+            ok: false,
+            ...classifyTraeFailure(failure),
+            message: describeTraeFailure(failure),
+            ...isAgentV3IncompleteFailure(failure) ? { incomplete: true } : {},
+          }
+        }
+        if (decoded.type === 'delta') {
+          // Text is judged below, after every event in this chunk has been
+          // folded in: the residue arrives as several deltas and only the
+          // accumulated text says whether it is still markup.
+          if (decoded.text !== '') text += decoded.text
+          // A structured tool call IS an answer, text or no text. Releasing the
+          // peek here is what the old rule did (`delta` meant answered) and it
+          // must keep doing it: a tool-call-only delta carries no text, so
+          // waiting for `done` would hold the response headers for nothing.
+          if (normalizeToolCalls(decoded.toolCalls).length > 0) {
+            sawToolCall = true
+            answered = true
+            continue
+          }
+          // A delta carrying REASONING is a thinking model at work: it produced
+          // output, it is just not the answer yet. Holding the headers for the
+          // whole thinking phase would be a real latency regression — measured
+          // at >1s on a stream whose first visible token never came — and no
+          // residue can hide here, because a residue is TEXT.
+          if (decoded.reasoning !== undefined && decoded.reasoning !== '') {
+            answered = true
+            continue
+          }
+          // A delta that carries NO text is not an answer by itself: an empty
+          // `response` frame is how the upstream opens a tool call. It must not
+          // release the peek, or the residue's own frames would too.
+          if (decoded.text !== '' && !couldBeDsmlResidue(text)) answered = true
+          continue
         }
         // Anything Trae itself recognises as OUTPUT means it accepted the
         // request; stop peeking and stream from here. `diagnostic` (`metadata` /
@@ -669,7 +992,17 @@ async function openTraeSource(response: Response): Promise<
         // event too early and turned a rate limit into a mid-stream truncation.
         // The extra waiting this costs is bounded by PEEK_SETTLE_MS, and a
         // genuinely queued request is replayed verbatim from the buffer.
-        if (decoded.type === 'delta' || decoded.type === 'usage' || decoded.type === 'done') answered = true
+        if (decoded.type === 'usage') {
+          // Usage says the upstream finished counting — but issue #118's stream
+          // sends usage BEFORE `done`, and the residue is only complete at the
+          // end, so this alone must not release the peek while the text is
+          // still undecided. It does release it for an answer that already
+          // diverged, which the `text` check above has handled.
+          if (!couldBeDsmlResidue(text)) answered = true
+        } else if (decoded.type === 'done') {
+          sawFinish = true
+          answered = true
+        }
         // Any other RECOGNISED event (`queue`, `progress`, `diagnostic`) proves
         // Trae has begun answering, so from here the peek is on the budget: it
         // keeps waiting for output, but not for minutes. The deadline is stamped
@@ -682,7 +1015,19 @@ async function openTraeSource(response: Response): Promise<
     reader.releaseLock()
     return { ok: false, status: 0, kind: 'server', message: `transport error: ${describeFetchError(error)}` }
   }
-  return { ok: true, source: replayTraeSource(buffered, reader, ended, pending) }
+  /**
+   * The verdict, judged on everything the peek saw.
+   *
+   * `sawToolCall` disqualifies it outright: a turn that called a tool did work,
+   * whatever text came with it. Usage does NOT disqualify it — issue #118's own
+   * stream carried `token_usage` before `done`, so requiring its absence would
+   * have missed the exact case this exists for. `sawFinish` IS required, because
+   * a stream the peek simply stopped reading (chunk budget, settle timeout) has
+   * an INCOMPLETE answer, and half a residue is not evidence of the defect — the
+   * replay hands those bytes on untouched, as before.
+   */
+  const residueOnly = sawFinish && !sawToolCall && looksLikeDsmlResidue(text)
+  return { ok: true, source: replayTraeSource(buffered, reader, ended, pending), residueOnly }
 }
 
 /**
@@ -695,10 +1040,18 @@ export async function bridgeTraeSoloStreamOrFail(
   response: Response,
   model: string,
   log?: (message: string, detail?: unknown) => void,
+  sessionUsage?: TraeSessionUsageLookup,
 ): Promise<TraeChatResult> {
   const opened = await openTraeSource(response)
   if (!opened.ok) return opened
-  return { ok: true, response: bridgeTraeSource(opened.source, model, log) }
+  // Issue #118: the bridge discards this answer and retries it silently. Do not
+  // spend the billing lookup (up to two attempts / 1.5s) on a response that can
+  // never be delivered, then pay for the retry again.
+  return {
+    ok: true,
+    response: bridgeTraeSource(opened.source, model, log, opened.residueOnly === true ? undefined : sessionUsage),
+    residueOnly: opened.residueOnly,
+  }
 }
 
 /**
@@ -749,6 +1102,51 @@ export function wireTargetsOf(models: readonly { id: string; name: string; wireC
   return { byId, byName }
 }
 
+/**
+ * Mirror historical `reasoning_content` onto `reasoning` when the latter is
+ * absent (issue #137).
+ *
+ * The CN gateway forwards both spellings, but the model only recalls the
+ * `reasoning` field in the live four-arm comparison documented by
+ * dsh-connect-workbuddy#390. pi-ai's OpenAI serializer writes this vendor's
+ * history thinking as `reasoning_content`; without the mirror, every prior
+ * thinking block silently vanishes from the model's context after a tool call.
+ *
+ * Only an ABSENT `reasoning` field is filled. An existing value — including an
+ * explicit empty string, null, or a non-string value — remains the caller's.
+ */
+function mirrorReasoningContentField(input: Record<string, unknown>): boolean {
+  const messages = input['messages']
+  if (!Array.isArray(messages)) return false
+  let changed = false
+  for (const value of messages) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+    const message = value as Record<string, unknown>
+    if (message['role'] !== 'assistant') continue
+    const reasoning = message['reasoning_content']
+    if (typeof reasoning !== 'string' || reasoning === '') continue
+    if (message['reasoning'] !== undefined) continue
+    message['reasoning'] = reasoning
+    changed = true
+  }
+  return changed
+}
+
+/**
+ * How many tools the request declared, read off the body the bridge is about to
+ * send. Returns 0 for a body that is not JSON, which is the safe answer: a retry
+ * is only worth its tokens when the model had something to reach for.
+ */
+function requestToolCount(prepared: string): number {
+  try {
+    const input = JSON.parse(prepared) as Record<string, unknown>
+    const tools = input['tools']
+    return Array.isArray(tools) ? tools.length : 0
+  } catch {
+    return 0
+  }
+}
+
 /** Native SOLO client wrapper used by the loopback OpenAI adapter. */
 export class TraeSoloBridge implements TraeUpstreamClient {
   constructor(
@@ -762,6 +1160,13 @@ export class TraeSoloBridge implements TraeUpstreamClient {
      * lost the numbers" looked identical to a user reading a 0% cache rate.
      */
     private readonly log?: (message: string, detail?: unknown) => void,
+    /**
+     * Whether to backfill cache counters from the billing record after a SOLO
+     * stream (issue #136). Opt-in because it can add up to two billing POSTs to turns
+     * whose SSE cache counter is zero; read per turn so a settings write takes
+     * effect without rebuilding the provider stack.
+     */
+    private readonly cacheUsageBackfill?: () => boolean,
   ) {}
 
   async chatStream(bodyJson: string, signal?: AbortSignal): Promise<TraeChatResult> {
@@ -891,11 +1296,61 @@ export class TraeSoloBridge implements TraeUpstreamClient {
         else if (!allowed.includes(requested)) delete input['reasoning_effort']
         prepared = JSON.stringify(input)
       }
+      // Issue #137: keep the model's own earlier thinking reachable after a
+      // tool call. This runs after every rewrite above so no later pass can
+      // strip the mirrored field.
+      if (mirrorReasoningContentField(input)) prepared = JSON.stringify(input)
     } catch {
       return { ok: false, status: 400, kind: 'client', message: 'invalid JSON request' }
     }
-    const result = await this.upstream.chatStream(prepared, signal)
-    if (!result.ok) return result
-    return await bridgeTraeSoloStreamOrFail(result.response, model, this.log)
+    /**
+     * The billing lookup is only wired when the user opted in AND the upstream
+     * exposes it. `get_session_usage` is a CN-consumer endpoint; the upstream
+     * method returns undefined elsewhere, so a disabled lookup makes no request.
+     */
+    const sessionUsageLookup = this.upstream.sessionUsage?.bind(this.upstream)
+    const sessionUsage = this.cacheUsageBackfill?.() === true ? sessionUsageLookup : undefined
+    const first = await this.upstream.chatStream(prepared, signal)
+    if (!first.ok) return first
+    const answered = await bridgeTraeSoloStreamOrFail(first.response, model, this.log, sessionUsage)
+    if (!answered.ok) {
+      if (answered.incomplete !== true || signal?.aborted === true) return answered
+      // Issue #165: an empty agent-v3 turn is an upstream conclusion about that
+      // one attempt, not a bad request. The peek caught it before a single byte
+      // reached the client, so replay the SAME prepared body once. Re-running
+      // model-id mapping could ask a different wire model on the retry.
+      this.log?.('issue #165: agent-v3 returned an incomplete empty turn, retrying once', { model })
+      const second = await this.upstream.chatStream(prepared, signal)
+      if (!second.ok) return second
+      return await bridgeTraeSoloStreamOrFail(second.response, model, this.log, sessionUsage)
+    }
+    if (answered.residueOnly !== true) return answered
+    /**
+     * Issue #118: the model answered with nothing but its own tool-call markup,
+     * which reached the client as a visible message and ended the turn.
+     *
+     * Retry ONCE, silently, and only when a tool was actually on the table: with
+     * no declared tool the model cannot have been reaching for one, so the
+     * markup is a plain glitch and a second request would only cost tokens.
+     * `prepared` is replayed rather than `bodyJson` — a second pass through the
+     * model-id mapping could rewrite the wire name again, and the retry must ask
+     * the exact question the first attempt asked.
+     *
+     * The first answer is DISCARDED, not forwarded: its bytes are the defect.
+     * If the retry also comes back as residue, that answer is handed over
+     * unchanged — two in a row is not a transient glitch, and inventing a
+     * failure kind here would hand the account pool a failover it cannot fix.
+     */
+    if (signal?.aborted === true) return answered
+    const tools = requestToolCount(prepared)
+    if (tools === 0) return answered
+    await answered.response.body?.cancel().catch(() => {})
+    this.log?.('issue #118: upstream answered with DSML tool-call markup only, retrying the turn once', {
+      model,
+      tools,
+    })
+    const second = await this.upstream.chatStream(prepared, signal)
+    if (!second.ok) return second
+    return await bridgeTraeSoloStreamOrFail(second.response, model, this.log, sessionUsage)
   }
 }

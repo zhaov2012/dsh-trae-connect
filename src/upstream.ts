@@ -5,11 +5,19 @@ export type TraeUpstreamErrorKind =
   | 'not_found'
   | 'server'
   | 'client'
+  | 'unsupported'
   | 'unconfigured'
 
 export type TraeChatResult =
-  | { ok: true; response: Response }
-  | { ok: false; status: number; kind: TraeUpstreamErrorKind; message: string }
+  /**
+   * `residueOnly` says the answer is nothing but DeepSeek's own tool-call
+   * markup with no structured `tool_calls` — issue #118, a turn that looks like
+   * a normal `stop` and is therefore wasted. Only the SOLO bridge can tell, and
+   * only the bridge class acts on it (one transparent retry); the flag rides
+   * along so that decision is made where the request body is still in hand.
+   */
+  | { ok: true; response: Response; residueOnly?: boolean }
+  | { ok: false; status: number; kind: TraeUpstreamErrorKind; message: string; incomplete?: boolean }
 
 /**
  * A failure Trae reported INSIDE an already-200 SSE body, once the answer has
@@ -42,6 +50,28 @@ export class TraeStreamFailure extends Error {
 
 export interface TraeUpstreamClient {
   chatStream(bodyJson: string, signal?: AbortSignal): Promise<TraeChatResult>
+  /**
+   * Optional cache accounting for one completed request (issue #136).
+   *
+   * The SOLO `token_usage` event may carry `cache_read_input_tokens: 0` even
+   * when the same request was billed with cached input; Trae's commercial
+   * session-usage record is the authoritative source. A client that can read
+   * it exposes this lookup; the bridge opts in through
+   * `TraeSoloBridge`'s `cacheUsageBackfill` switch and always fails open.
+   */
+  sessionUsage?(sessionId: string, signal?: AbortSignal): Promise<TraeSessionUsage | undefined>
+}
+
+/** Billing-side cache accounting for one SOLO request (issue #136). */
+export interface TraeSessionUsage {
+  /** `extra_info.input_token`: must equal the SSE `prompt_tokens`. */
+  inputTokens: number
+  /** `extra_info.output_token`: must equal the SSE `completion_tokens`. */
+  outputTokens: number
+  /** `extra_info.cache_read_token`: the real cache-hit counter. */
+  cacheReadTokens: number
+  /** `extra_info.cache_write_token`, when the billing record carries it. */
+  cacheWriteTokens?: number
 }
 
 /**

@@ -3,12 +3,14 @@ import type { TraeCredential } from './auth.ts'
 import type { TraeIdentity } from './identity.ts'
 import { TRAE_CHANNEL_PRIORITY, TRAE_SOLO_FUNCTION } from './model-order.ts'
 import { buildTraeCnHeaders, traeEndpoint } from './protocol.ts'
+import { runTraeAgentV3Chat } from './agent-v3.ts'
+import { runTraeAgentV5Chat } from './agent-v5.ts'
 import { normalizeTraeToolSchema } from './raw-chat.ts'
 import { parseTraeActivityDiscount, type TraeActivityDiscount } from './promo.ts'
 import { assertSupportedRegion, REGION_GATEWAYS, regionOfCredential, type TraeRegion } from './region.ts'
 import { parseReasoningCapability, type TraeReasoningCapability } from './reasoning.ts'
 import { describeFetchError } from './fetch-error.ts'
-import type { TraeChatResult, TraeUpstreamErrorKind } from './upstream.ts'
+import type { TraeChatResult, TraeSessionUsage, TraeUpstreamErrorKind } from './upstream.ts'
 
 /**
  * Wire name of the default SOLO chat function.
@@ -84,16 +86,42 @@ export { TRAE_SOLO_FUNCTION }
  * with no wire target and its call fails with a readable upstream message
  * rather than being hidden (see mergeTraeModelSources).
  *
- * The list itself lives in {@link TRAE_CHANNEL_PRIORITY} (`model-order.ts`) and
- * is aliased here, not copied: the card groups its rows by these same names in
- * this same order.
+ * The legacy discovery list is deliberately separate from the display priority
+ * in {@link TRAE_CHANNEL_PRIORITY}: CN agent-v3 adds `solo_agent` for display,
+ * while enterprise/international legacy discovery must keep the original five
+ * (CN) / four (AI) `llm_utils_chat` functions.
  */
-export const TRAE_DIRECTORY_FUNCTIONS: Readonly<Record<TraeRegion, readonly string[]>> = TRAE_CHANNEL_PRIORITY
+export const TRAE_DIRECTORY_FUNCTIONS: Readonly<Record<TraeRegion, readonly string[]>> = {
+  cn: ['solo_work_remote', TRAE_SOLO_FUNCTION, 'solo_agent_remote', 'chat_v3', 'solo_coder'],
+}
 export const TRAE_SOLO_CHAT_PATH = '/api/agent/v3/llm_utils_chat'
 export const TRAE_SOLO_MODELS_PATH = '/api/ide/v1/get_detail_param'
+/** Official main-chat roster used by the CN agent-v3 transport. */
+export const TRAE_AGENT_V3_DIRECTORY_FUNCTIONS = ['solo_agent'] as const
+/**
+ * Trae's commercial billing record for one SOLO request (issue #136).
+ *
+ * The SSE `token_usage` event is known to report `cache_read_input_tokens: 0`
+ * while this record carries the real `extra_info.cache_read_token`. Only the
+ * CN consumer route has been verified, so the lookup below stays off for the
+ * enterprise and international routes.
+ */
+export const TRAE_SESSION_USAGE_PATH = '/api/v1/commercial/get_session_usage'
 
-function classify(status: number): TraeUpstreamErrorKind {
-  if (status === 401 || status === 403) return 'authentication'
+function classify(status: number, body = ''): TraeUpstreamErrorKind {
+  // HTTP 403 is ALSO Trae's transport for `4011 access_rejected [U002]` — a
+  // route/policy refusal of this gateway, NOT an expired login. Calling it
+  // `authentication` makes the account pool treat the credential as dead and
+  // ends at HTTP 401 (`AUTH` in the kernel). Only `1001` or a bare 401 is auth.
+  if (status === 401) return 'authentication'
+  if (status === 403) {
+    if (/4011|access_rejected/i.test(body)) return 'soft_rate'
+    try {
+      const code = (JSON.parse(body) as Record<string, unknown>)['code']
+      if (code === 1001 || code === '1001') return 'authentication'
+    } catch { /* non-JSON refusal */ }
+    return 'client'
+  }
   if (status === 402) return 'hard_credit'
   if (status === 429) return 'soft_rate'
   if (status === 404) return 'not_found'
@@ -271,10 +299,23 @@ function wireCreditMultiplier(config: Record<string, unknown>): number | undefin
 
 export interface TraeSoloClientOptions {
   credential(): Promise<TraeCredential>
-  identity(): Promise<TraeIdentity>
+  /**
+   * Device identity for the request. Receives the resolved credential so a
+   * browser-signed-in account (which carries its own device) can be served
+   * without a desktop installation.
+   */
+  identity(credential?: TraeCredential): Promise<TraeIdentity>
   baseUrl?: string
+  route?: TraeChatRoute
   fetchImpl?: typeof fetch
   log?: (message: string, detail?: unknown) => void
+  /**
+   * CN consumer panels use the official agent-v3 `create_agent_task` transport
+   * for chat and its `solo_agent` model roster. Current-turn images are rejected
+   * explicitly until the agent-v3 upload pipeline exists; the legacy
+   * `llm_utils_chat` path remains for non-CN/enterprise routes.
+   */
+  agentV3?: boolean
 }
 
 /** Which chat pool a client is pinned to. */
@@ -315,7 +356,8 @@ export class TraeSoloUpstreamClient {
    * paygo variants) never surface even though they appear here.
    */
   async fetchModels(signal?: AbortSignal): Promise<TraeSoloModel[]> {
-    const [credential, identity] = await Promise.all([this.options.credential(), this.options.identity()])
+    const credential = await this.options.credential()
+    const identity = await this.options.identity(credential)
     // Refuse a region this build cannot serve BEFORE asking any gateway: the
     // SG gateway answers a US token with 401 (issue #66).
     const region = assertSupportedRegion(regionOfCredential(credential))
@@ -323,10 +365,13 @@ export class TraeSoloUpstreamClient {
     // rosters (`DeepSeek-V4.1-Flash` is enterprise-only), so a consumer-pinned
     // client that read the consumer roster would never discover it.
     const base = this.options.baseUrl ?? this.chatBaseOf(credential)
-    const headers = { ...buildTraeCnHeaders(credential, identity), Accept: 'application/json' }
+    const headers = { ...buildTraeCnHeaders(credential, identity, { route: this.options.route }), Accept: 'application/json' }
     const byId = new Map<string, TraeSoloModel>()
     const failures: string[] = []
-    for (const directoryFunction of TRAE_DIRECTORY_FUNCTIONS[region]) {
+    const directoryFunctions = this.options.agentV3 === true
+      ? TRAE_AGENT_V3_DIRECTORY_FUNCTIONS
+      : TRAE_DIRECTORY_FUNCTIONS[region]
+    for (const directoryFunction of directoryFunctions) {
       let list: unknown[]
       try {
         const response = await this.fetchImpl(traeEndpoint(base, TRAE_SOLO_MODELS_PATH), {
@@ -455,11 +500,22 @@ export class TraeSoloUpstreamClient {
   }
 
   async chatStream(bodyJson: string, signal?: AbortSignal, functionName?: string): Promise<TraeChatResult> {
+    if (this.options.agentV3 === true) {
+      // Trae CN's official client moved its main conversation to agent-v5
+      // (`/api/agent/v5/generate`); v3 endpoints answer third-party clients
+      // with 4011/U002 since 2026-12-26. Try v5 first, then fall back to v3 and
+      // legacy llm_utils_chat only when v5 cannot serve this model/endpoint.
+      const v5 = await runTraeAgentV5Chat({ options: this.options, fetchImpl: this.fetchImpl }, bodyJson, signal)
+      if (v5 !== undefined) return v5
+      const result = await runTraeAgentV3Chat({ options: this.options, fetchImpl: this.fetchImpl }, bodyJson, signal)
+      if (result !== undefined) return result
+    }
     let prepared: string
     try { prepared = prepareSoloBody(bodyJson, undefined, functionName) }
     catch { return { ok: false, status: 400, kind: 'client', message: 'invalid JSON request' } }
-    const [credential, identity] = await Promise.all([this.options.credential(), this.options.identity()])
-    const headers = buildTraeCnHeaders(credential, identity)
+    const credential = await this.options.credential()
+    const identity = await this.options.identity(credential)
+    const headers = buildTraeCnHeaders(credential, identity, { route: this.options.route })
     let base: string
     try {
       // Same guard as discovery, and it also covers an injected `baseUrl`: an
@@ -491,7 +547,80 @@ export class TraeSoloUpstreamClient {
       reasoningEffort: JSON.parse(prepared)['reasoning_effort'],
       body: text,
     })
-    return { ok: false, status: response.status, kind: classify(response.status), message: text || `Trae SOLO returned HTTP ${response.status}` }
+    const kind = classify(response.status, text)
+    // The kernel may classify by the leading HTTP status inside the message
+    // when pi-ai has no numeric status (in-stream refusals). A 429 whose text
+    // still says `HTTP 403` would then become `AUTH`; label it with 429 instead.
+    const reportedStatus = kind === 'soft_rate' && response.status !== 429 ? 429 : response.status
+    const message = reportedStatus !== response.status
+      ? `${text || 'access rejected'} (rate-limited on this channel, HTTP 429)`
+      : (text || `Trae SOLO returned HTTP ${response.status}`)
+    return { ok: false, status: reportedStatus, kind, message }
+  }
+
+  /**
+   * Read the billing-side cache counters for one completed request (issue #136).
+   *
+   * Measured on a CN consumer credential (synthetic numbers shown): SSE
+   * `token_usage` reported `cache_read_input_tokens: 0` for a 5,120-token
+   * prompt, while the same `session_id` in this endpoint reported
+   * `cache_read_token: 4096`. The
+   * caller must match `input_token` / `output_token` against the SSE usage
+   * before trusting the cache number; this method only returns the raw record
+   * when its shape is valid. Any failure returns `undefined` so the chat
+   * stream keeps its original usage.
+   *
+   * Only the CN consumer route is supported: the enterprise gateway and the
+   * international pay/chat hosts have not been verified for this endpoint.
+   */
+  async sessionUsage(sessionId: string, signal?: AbortSignal): Promise<TraeSessionUsage | undefined> {
+    if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    let credential: TraeCredential
+    let identity: TraeIdentity
+    let base: string
+    try {
+      credential = await this.options.credential()
+      identity = await this.options.identity(credential)
+      if (regionOfCredential(credential) !== 'cn') return undefined
+      assertSupportedRegion(regionOfCredential(credential))
+      base = this.options.baseUrl ?? this.chatBaseOf(credential)
+    } catch {
+      return undefined
+    }
+    try {
+      const response = await this.fetchImpl(traeEndpoint(base, TRAE_SESSION_USAGE_PATH), {
+        method: 'POST',
+        headers: { ...buildTraeCnHeaders(credential, identity, { route: this.options.route }), Accept: 'application/json' },
+        body: JSON.stringify({ session_id: sessionId }),
+        signal: signal ?? AbortSignal.timeout(1_000),
+      })
+      if (!response.ok) return undefined
+      const document = await response.json() as Record<string, unknown>
+      const rawSession = document['user_usage_group_by_session']
+      if (typeof rawSession !== 'object' || rawSession === null || Array.isArray(rawSession)) return undefined
+      const session = rawSession as Record<string, unknown>
+      // A late or mismatched record belongs to another request; never attribute
+      // its cache numbers to this turn.
+      if (session['session_id'] !== sessionId) return undefined
+      const rawExtra = session['extra_info']
+      if (typeof rawExtra !== 'object' || rawExtra === null || Array.isArray(rawExtra)) return undefined
+      const extra = rawExtra as Record<string, unknown>
+      const input = extra['input_token']
+      const output = extra['output_token']
+      const cached = extra['cache_read_token']
+      const write = extra['cache_write_token']
+      if (typeof input !== 'number' || !Number.isFinite(input) || input <= 0) return undefined
+      if (typeof output !== 'number' || !Number.isFinite(output) || output < 0) return undefined
+      if (typeof cached !== 'number' || !Number.isFinite(cached) || cached < 0 || cached > input) return undefined
+      return {
+        inputTokens: input,
+        outputTokens: output,
+        cacheReadTokens: cached,
+        ...typeof write === 'number' && Number.isFinite(write) && write >= 0 ? { cacheWriteTokens: write } : {},
+      }
+    } catch {
+      return undefined
+    }
   }
 
   /** Chat gateway for this client: the CN consumer gateway. */

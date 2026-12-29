@@ -6,8 +6,48 @@ import type { TraeIdentity } from '../src/identity.ts'
 
 const credential: TraeCredential = { accessToken: 'at', userId: 'uid', host: 'https://host', expiresAtMs: Date.now() + 1000, edition: 'solo', source: 'desktop' }
 const identity: TraeIdentity = { edition: 'solo', machineId: 'machine', deviceId: 'device', appVersion: '0.1.43', platform: 'darwin' }
+const globalCredential = { ...credential, edition: 'sg', host: 'https://coresg-normal.trae.ai', userRegion: 'SG' } as unknown as TraeCredential
+const globalIdentity = { ...identity, edition: 'sg' } as unknown as TraeIdentity
 
 describe('Trae SOLO protocol', () => {
+  it('refuses an international credential locally without the lite fallback', async () => {
+    const fetchImpl = vi.fn()
+    const client = new TraeSoloUpstreamClient({ credential: async () => globalCredential, identity: async () => globalIdentity, fetchImpl })
+    const result = await client.chatStream(JSON.stringify({ model: 'gpt-5.2', function: 'solo_work_remote', messages: [{ role: 'user', content: 'ping' }] }))
+    expect(result.ok).toBe(false)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('does not apply the international lite fallback to CN', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ code: 1005, message: 'paid plan required' }), {
+      status: 402, headers: { 'content-type': 'application/json' },
+    }))
+    const client = new TraeSoloUpstreamClient({ credential: async () => credential, identity: async () => identity, fetchImpl })
+    const result = await client.chatStream(JSON.stringify({
+      model: 'gpt-5.2', function: 'solo_work_remote', messages: [{ role: 'user', content: 'ping' }],
+    }))
+    expect(result).toMatchObject({ ok: false, status: 402, kind: 'hard_credit' })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('discovers only the official solo_agent roster when agent-v3 is enabled', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { function: string }
+      return new Response(JSON.stringify({ config_info_list: [{
+        config_name: body.function === 'solo_agent' ? 'deepseek-v4.1-flash-1214' : 'legacy-only',
+        display_config: { display_name: 'Demo' },
+        usage: 'chat_completion', config_source: 1,
+      }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const client = new TraeSoloUpstreamClient({
+      credential: async () => credential, identity: async () => identity, agentV3: true, fetchImpl,
+    })
+    const models = await client.fetchModels()
+    expect(models.map(model => model.id)).toEqual(['deepseek-v4.1-flash-1214'])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({ function: 'solo_agent' })
+  })
+
   it('converts OpenAI messages, model and tools to the evidenced SOLO format', () => {
     const prepared = JSON.parse(prepareSoloBody(JSON.stringify({
       model: 'glm-5.2', messages: [{ role: 'user', content: 'hello' }, { role: 'assistant', tool_calls: [{ id: '1', function: { name: 'read', arguments: '{}' } }] }],

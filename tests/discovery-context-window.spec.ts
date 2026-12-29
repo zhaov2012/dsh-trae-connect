@@ -38,7 +38,7 @@ function liveOf<T>(field: () => T): { get: () => T } {
   return { get: field }
 }
 
-const VOLATILE_FIELDS = new Set(['authFile', 'edition', 'accounts', 'regions', 'showPointsInMainUi'])
+const VOLATILE_FIELDS = new Set(['authFile', 'edition', 'accounts', 'regions', 'showPointsInMainUi', 'cacheUsageBackfill'])
 
 /** 0.1.7-shaped in-memory settings service (same contract as settings-integration.spec.ts). */
 class MemorySettings extends Service {
@@ -128,7 +128,7 @@ function stubUpstream(): void {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: { body?: string }) => {
     const url = String(input)
     if (url.includes('/api/remote/v1/models')) {
-      return new Response(JSON.stringify({ code: 0, data: { list: [{ function: 'solo_work_remote', models: remoteRows }] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return new Response(JSON.stringify({ code: 0, data: { list: [{ function: 'solo_agent', models: remoteRows }] } }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     if (url.includes('get_detail_param') && !url.includes('batch_get_detail_param')) {
       return new Response(JSON.stringify({ config_info_list: wireRows }), { status: 200, headers: { 'content-type': 'application/json' } })

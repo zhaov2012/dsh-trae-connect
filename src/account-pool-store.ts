@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome as resolveHome } from '@deepseek-ai/dsh-home-paths'
 import { parseUpstreamResetAt } from './reset-time.ts'
-import type { TraePoolProbe, TraePoolProbeSource } from './account-pool.ts'
+import { healPoolProbe, type TraePoolProbe, type TraePoolProbeSource } from './account-pool.ts'
 import { isTraePoolDailyPick, type TraePoolDailyPick } from './pool-daily.ts'
 import type { TraePanel } from './region.ts'
 
@@ -78,7 +78,7 @@ async function readPoolSnapshot(panel: TraePanel): Promise<PoolSnapshot> {
     if (accountId === '' || !isProbe(probe)) continue
     const retryAtMs = retryAtMsOf(probe)
     const source = knownProbeSource(probe.source)
-    probes[accountId] = {
+    probes[accountId] = healPoolProbe({
       outcome: probe.outcome,
       atMs: probe.atMs,
       ...source === undefined ? {} : { source },
@@ -86,7 +86,7 @@ async function readPoolSnapshot(panel: TraePanel): Promise<PoolSnapshot> {
       ...probe.message === undefined ? {} : { message: probe.message },
       ...probe.accountName === undefined ? {} : { accountName: probe.accountName },
       ...probe.modelId === undefined ? {} : { modelId: probe.modelId },
-    }
+    }, Date.now())
   }
   return {
     probes,
@@ -279,7 +279,8 @@ export async function writeTraePoolProbes(
       const snapshot = await readPoolSnapshot(panel)
       const merged: Record<string, TraePoolProbe> = { ...snapshot.probes }
       for (const [accountId, update] of Object.entries(updates)) {
-        merged[accountId] = mergePoolProbe(snapshot.probes[accountId], update)
+        const safeUpdate = healPoolProbe(update, update.atMs)
+        merged[accountId] = healPoolProbe(mergePoolProbe(snapshot.probes[accountId], safeUpdate), Date.now())
       }
       const document = poolDocumentOf({ probes: merged, ...snapshot.daily === undefined ? {} : { daily: snapshot.daily } })
       await writeFileAtomic(path, `${JSON.stringify(document, null, 2)}\n`, {

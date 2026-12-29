@@ -1,10 +1,24 @@
 # Changelog
 
-## 4.20.4 (2026-12-29)
+## 4.21.0 (2026-12-29)
+
+本 fork 合并上游 4.20.6（保留只服务国内版 CN 与网页登录）。本版包含两部分：尚未单独发布的 fork 4.20.4（账号池每日固定选剩余积分最多的账号）和上游 4.20.0–4.20.6 的修复。上游 4.20.0–4.20.6 原文附在下方备查（其中企业版/国际版与旧渠道描述仅对应上游多供应商版本，本 fork 仍只服务国内版）。
 
 ### Changes
 
-#### 账号池的「自动选择」改成：每天选一个剩余积分最多的账号，当天固定使用
+#### 合并上游 4.20.6 到 CN-only fork
+
+- CN 主对话优先走 Trae CN 3.4.44 官方加密 `agent-v5/generate`（`https://trae-api-cn.mchost.guru/api/agent/v5/generate`），不支持时回退 agent-v3 / legacy；号池探测与 failover 同步使用新通道，修复 4011 `access_rejected [U002]` 复发。
+- 4011 统一按可恢复限流（`rate-limited`）处理，历史误落盘的 `credential-rejected` 探测记录读取时由 `healPoolProbe` 自动纠正，不再永久拉黑账号。
+- 并入 UID 融合账号归一化（`uidFusionInfo`）、v2 墓碑迁移、新登录替换旧副本、`available_tool_list` 补足 16 项、agent-v3 图片上传、DSML / 空响应静默重试，以及 DSH 0.4.0-rc.1 peer 范围（`<0.5.0-0`）与 pi-ai 1.12.0。
+- 配置新增 `streamIdleTimeoutMs`（默认 300000ms）与 `retryPolicy`，保留缓存用量回填开关 `cacheUsageBackfill`。
+- 仍只保留国内版：企业版/国际版目录并集与 `allowTenantConfigured` 在 CN 面板不启用；上游多账号签到状态读取失败原因（issue #161）并入账号名册行签到判定（读失败显示原因，不伪造「已签到」）。
+- 版本号从 fork 未发布的 4.20.4 直接升到 4.21.0，避免与上游已发布的 4.20.4/4.20.5/4.20.6 版本号混淆。
+
+
+#### Changes
+
+##### 账号池的「自动选择」改成：每天选一个剩余积分最多的账号，当天固定使用
 
 **为什么。** 原来的 `applyPoolSelection()` 每次请求都现跑 `pickAccount`（快过期优先、再比余额），同一批账号在余额数字上差零点几分就会日内来回换人计费；用户要的是「每天切一次到剩余积分最多的那个账号」——早上切一次，全天稳定用它，不因余额数字的微小波动频繁换号。
 
@@ -246,55 +260,249 @@
 
 本版最终的用例总数是 **132 文件 / 1690 例**：CN-only 改造之后的 1687 例，加上「变更（账号面板）」带进去的新用例——删除结果分支 1 条、删除后刷新 1 条、请求失败不刷新 1 条（合计 +3）。同批还有两条旧用例被**改写**而不是删掉：「折叠块还在不在」原来断言「渲染出副本文件路径」，现在断言「折叠块不再渲染、路径不出现」；「宿主没确认的删除」原来断言「报未确认删除」，现在断言「按副本已删但账号仍登录处理」。
 
-### 与上游的版本关系：基线是 4.19.21，上游 4.19.22 / 4.19.23 未并入
+## 4.20.6 (2026-12-29)
 
-**结论。** 本 fork 的基线是上游 **4.19.21**。上游之后发布的 **4.19.22** 与 **4.19.23**（含「可选缓存用量回填」等改动）**没有并入本 fork**；4.20.0 是在 4.19.21 这条基线上继续改造出来的，不是从上游最新版本升上来的。
+### Features
 
-**为什么不合。** 本 fork 这一版的主线是 CN-only 单区域改造：供应商只剩 `trae` 一路、面板只剩国内版一个页签、CLI 的 `--region` 只接受 `cn`。上游同期在动的多区域支持与缓存用量回填，和本 fork 改的是同一片区域/用量相关代码，两边交叉，逐段挑拣不如整片重来——合并会大面积冲突。与其发一个半合状态，不如保持「4.19.21 基线 + 本 fork 自己的改动」这一条干净的版本线。
+#### CN 主对话接入 agent-v5，企业目录支持消费端故障回退
 
-**对用户的影响。** 上游 4.19.22 / 4.19.23 带来的东西——其中包括可选的缓存用量回填——在这个版本里**没有**。除此之外，本 fork 的 CN-only 改造、网页登录、命令行登录与插件改名都完整在 4.20.0 里。
+Trae CN 3.4.44 的官方主对话已迁移到加密的 `POST /api/agent/v5/generate`。现在国内版
+优先走 v5，端点不存在或模型不在该 agent 提供时才回退 agent-v3 / legacy；企业版与
+国际版聊天路径不变。v5 的 `ToolSearch` / `DeferExecuteTool` 内部续轮会使用服务端在
+`history` 事件里返回的 `conversation_id` 与 `agent_run_id`，否则工具调用会被上游以
+`5100013 context scope does not match the request` 拒绝。
 
-**后续。** 与上游的合并（或以新基线重建）另开一次专门的改动做，不塞进这次发版。
-
-### 变更（账号面板）
-
-#### 「账号副本与保存规则」折叠块从面板移除
-
-面板底部原本有一个默认收起的「账号副本与保存规则」折叠块，写着副本怎么存、删除账号会发生什么。它和删除入口旁的提示讲的是同一件事：插件为每个检测到的 Trae 登录保存副本、删除会移除副本并把账号从 Trae 退出登录、改过的文件留备份。两处讲同一套规则，用户只会读到其中一处，另一处就慢慢和代码对不上——所以折叠块从面板移除，规则留在删除入口旁边，点删除就能看见，不必先展开一块说明。
-
-#### 删除账号后列表立即刷新
-
-删除账号的响应回来后，列表立刻反映结果，不用手动刷新页面才看得到。规则很简单：**宿主给了应答就刷新**（应答里可能带着「副本其实没删掉」这种信息），**请求本身失败就不刷新**（那次失败没有产生任何状态变化，刷新只是把同一个账号再读一遍）。
-
-刷新之后要说的结果不止一种，因为用户下一步要做的事不同：
-
-- **副本已删、账号也已从 Trae 退出登录**——提示里点名是哪些应用；
-- **副本已删，但账号在 Trae 里仍是登录状态**——插件副本删掉不等于把 Trae 那边的登录态也退了，这时要点名说「Trae 里还登着」，免得用户以为「插件里没了」等于「Trae 里也退了」；
-- **Trae 正在运行、挡住了删除**——插件副本已经移走，本机的 Trae 登录还在，要用户完全退出那个应用再在 Trae 里退账号；
-- **宿主没有确认任何变化**——不报成功，行留在原地并按「未确认删除」记错误。
-
-还有一个容易被忽略的连带效果：**成员表要跟着重写**。账号池里的一行就是插件自己那份副本，副本一旦没了，这个账号就是「离开了插件」，哪怕 Trae 应用那边还登着它——不重写的话，那行会变成一条没有副本的残影，下次还得再删一次。
-
-#### 「不开浏览器登录」按钮的含义
-
-账号区除了「网页登录」还有一个「不开浏览器登录」按钮：它同样发起一次网页登录尝试，但**不打开任何东西**，只把授权地址摆出来供你复制。无头机、SSH、浏览器在另一台机器的场景用它——地址复制到有浏览器的机器上完成授权，再把回调 URL 贴回来。命令行侧的对应物是 `dsh-trae-connect login --no-browser`。
+企业租户凭据刷新模型目录时，如果消费端目录与镜像均返回 5xx，现在会把企业版目录
+`console.enterprise.trae.cn` 作为回退候选；消费端健康时仍保持「消费端主目录 + 企业
+目录并集」。 remembered host 按凭据资格过滤，个人账号不会复用企业账号的目录主机。
 
 ### Fixes
 
-#### 签到卡片的共享设备门禁用例在负载下会时绿时红
+#### 4011 不再把账号永久拉黑（issues #160 / #163 / #166）
 
-`tests/card-checkin.spec.tsx` 的「这台机器已在另一个账号上领过签到」用例只等到账号行出现（随用量文档一起来），就断言那一行的签到按钮已经没了。但那扇门（`row.poolDeviceUsed`）是随**选中账号**的状态第二个来回才落地的——面板的共享设备判定要等这一次。机器安静时两个回回的先后恰好符合断言，机器忙时反过来：断言在门落地前就跑，看到按钮还在，用例失败。这一版发版前跑 `pnpm run check` 时就抖了一次（单独重跑该文件 17 例全过，整包重跑又全绿），这正是「靠运气通过」的证据。
+`4011 access_rejected [U002]` 即使被旧路径误标为 `authentication`，现在也按可恢复的
+`rate-limited` 写入号池；历史落盘的 `credential-rejected` 记录在读取时自动纠正。
+真实 429 不会被重放，403 的 4011 才会交回 legacy 通道。
 
-现在用例先等门本身落地（`waitFor` 找 `row.poolDeviceUsed`），再断言按钮没了；并给账号状态桩加了 60ms 延迟，把两个回回的**先后**钉死。这条延迟让旧写法必然失败（红）、新写法必然通过（绿），不再由机器的负载决定这一条过不过。
+#### v5 工具链与计费修正
 
-#### 隐私门禁在带空格/非 ASCII 字符的检出路径下停止扫描
+- 请求头从零构建，避免 `X-Ide-Token` / `x-ide-token` 重复后变成两个 token。
+- 严格丢弃未声明工具与参数不完整的工具调用；`network_error` / `length` 不再升级成
+  `tool_calls`。
+- 消费者取消会取消上游 reader 并中止续轮请求；流内 4026 重发前清空旧 context、
+  history 与 usage。
+- 转发 `metadata` / `timing_cost` 和 cache usage 字段，保留 DSH 的缓存计费回填。
+- 工具结果后的 transcript 明确要求从最新工具输出继续，避免重复调用同一工具。
 
-`scripts/verify-privacy.mjs` 与 `tests/privacy.spec.ts` 都用 `new URL('..', import.meta.url).pathname` 求仓库根目录，而 `pathname` 是**百分号编码**的。检出路径里只要有空格或非 ASCII 字符（例如 OneDrive 的 `文档`），根目录就变成 `%20` / `%E6%96%87`，后面每个 `readFileSync` 都 ENOENT：
+#### agent-v3 空响应静默重试一次（issue #165）
 
-- `verify:privacy` 报「所有资源缺失」，并在 package.json 上崩掉——发布被一条路径卡住，而不是被内容卡住；
-- `tests/privacy.spec.ts` 更糟：六条断言报的是「文件缺失」而不是「扫过了」，**门禁在放水的情况下是绿的**。
+peek 阶段发现 `task_completion=false` 且没有任何正文/工具调用时，桥接层用同一份
+`prepared` 静默重发一次；第二次仍失败才返回错误。已经输出 reasoning/正文/工具调用的
+流不会重放，`content_filter` 也不会重试。
 
-现在两处都先 `decodeURIComponent` 再取路径。`URL` 会把字面 `%` 编码成 `%25`，所以解码结果必定良构，不会抛。
+#### 多账号签到状态读取失败可见（issue #161）
+
+逐账号 `/account-status` 读取失败不再被吞掉：账号行与池行会显示内联错误，而不是一个
+没有原因的禁用签到按钮。共享设备每日一次的既有规则不变；需要逐账号领取时仍须显式
+开启「为每个账号使用独立的签到设备号」。
+
+### Docs
+
+- `THIRD_PARTY_NOTICES.md` 补充 `magpie-community/opencode-trae-auth` 的 MIT 声明。
+
+验证：`pnpm run check` 138 个文件 / 1834 个测试通过；真实 CN v5 文本、ToolSearch、
+DeferExecuteTool 与 DSH 两轮工具循环均冒烟通过。
+
+## 4.20.5 (2026-12-27)
+
+### Fixes
+
+#### 同步 DSH 0.4 的 pi-ai 1.12 类型契约
+
+DSH 0.4.0-rc.1 自带 pi-ai 1.12.0，而插件 devDependency 仍钉在 1.9.0；两套依赖树
+解析到不同 pi-ai 拷贝时，`TranscriptContext` 的品牌身份不同，运行时可用但用 0.4
+依赖执行 typecheck 会失败。现在将 devDependency 更新到 1.12.0 并同步锁文件，peer
+范围仍保持 `>=0.85.1 <2.0.0`，不排除旧宿主。主树与临时 DSH 0.4.0-rc.1 依赖环境
+均通过 typecheck，运行时插件加载、设置页/输入框插槽与真实模型调用也已复核。
+
+## 4.20.4 (2026-12-27)
+
+### Fixes
+
+#### 兼容 DSH 0.4.0-rc.1（issue #158）
+
+DSH 0.4.0-rc.1 发布后，插件因 peerDependencies 上界 `<0.4.0-0` 被宿主整体拒绝加载，
+表现为模型与设置卡片全部消失。SemVer 中 `0.4.0-rc.1` 高于 `0.4.0-0`，因此旧边界
+会排除整个 0.4 prerelease 线。现在将 DSH 系列 peer 上界放宽到 `<0.5.0-0`，并补充
+0.4.0-rc.1 / 0.4.0 必须 admit、0.5.0 必须 reject 的回归断言。
+
+## 4.20.3 (2026-12-26)
+
+### Fixes
+
+#### 流空闲超时与重试策略可配置（issue #154）
+
+`trae-enterprise` 等由插件直接注册的 provider 过去固定使用 300 秒流空闲超时和 DSH
+默认重试策略，网络拥塞时主 agent 会长时间空等。现在设置中新增
+`streamIdleTimeoutMs`（1–1800 秒）与 `retryPolicy`（normal/always、最大重试次数、
+可重试错误码、退避与抖动）；配置变更后 adapter 会重建 profile，无需重启插件。
+
+#### agent-v3 空收尾保留终态并视为可重试服务端失败（issue #155）
+
+上游间歇返回只有 thought、随后 `task_completion=false` 且无正文/工具调用时，错误
+现在保留 `finish_reason` 与 `task_completion`，主文案改为「Trae returned an incomplete
+response」，并映射为 `502 server`，让 DSH 的重试/换号策略继续处理，而不是统一变成
+不可重试的 `400 client`。没有任何正文/工具调用的 generic no-content 终态也同样按
+可重试服务端失败处理。
+
+验证：`pnpm run check` 136 个文件 / 1789 个测试通过，typecheck 与 build 通过。
+
+## 4.20.2 (2026-12-26)
+
+### Fixes
+
+#### Trae CN 更新后 available_tool_list 少于 10 项触发 4011（PR #152 / issues #150、#153）
+
+Trae CN 2026-12-26 更新后，`create_agent_task` 对 `available_tool_list` 增加数量校验：
+真实 CN 账号对照中 0/9 项均返回 HTTP 403，10/16 项均返回 HTTP 200。现在保留真实
+DSH 工具的 `client_*` 名称，并用唯一槽位补足到 16 项；响应侧拒绝
+`__trae_client_tool_slot_*` 和任何未声明工具，避免占位名被当成可执行工具下发。
+真实账号使用 16 项 + echo MCP 工具正常返回 `echo` tool_call，未出现占位名调用。
+
+#### UID 融合后的旧墓碑不再永久屏蔽重新登录（issue #151）
+
+墓碑升级为 v2，保留 `ids` 兼容并记录 `entries[].recordedAtMs`。读到旧 v1 单别名墓碑，
+而当前融合凭证具有完整 old/new/business UID 别名族时，迁移清除该旧墓碑；完整别名墓碑
+仍保持阻止。清理 mtime 超过 60 秒且内容不是数字 PID 的孤儿墓碑锁，避免锁超时被静默
+吞掉。同一账号重新登录后，桌面凭据过期时间严格更新时替换插件旧副本；插件刷新得到
+的更久副本仍保留。
+
+验证：`pnpm run check` 136 个文件 / 1783 个测试通过；真实 CN 账号完成
+`available_tool_list` 0/9/10/16 项对照与 MCP 工具调用验证。
+
+## 4.20.1 (2026-12-25)
+
+### Fixes
+
+#### CN UID 融合后不再绑定到过期账号副本（issue #148）
+
+Trae CN 的 `uidFusionInfo` 把旧 UID 与新 UID 标识为同一个账号，但插件过去只按
+`credential.userId` 计算账号 ID，导致设置里保存的新 UID 绑定命中过期副本，而持有
+有效 token 的旧 UID 桌面登录态被当成另一个账号，模型目录因此返回 401 并退回 4 个
+兜底模型。
+
+现在保留并规范化 `uidFusionInfo`：旧/新 UID 归到同一个 canonical account ID，旧的
+pre-fusion 绑定仍可解析；镜像凭据副本时会补写融合信息并按过期时间保留最新副本。
+账号池旧成员 ID 与探测记录通过别名迁移到 canonical ID，导出/导入文件也保留
+`uidFusionInfo`，避免跨机导入后再次分裂。
+切换账号绑定后会防抖刷新模型目录，运行中每 5 分钟核对所选凭据变化，登录态刷新或
+UID 融合信息出现时自动重新发现目录；所有目录发现请求按面板串行，慢请求不会用旧账号
+的 wire map 覆盖新账号结果。
+
+验证：`pnpm run check` 136 个文件 / 1768 个测试通过，`pnpm run verify:privacy`
+17 项通过且无 SKIP。
+
+#### CN agent-v3 支持当前轮图片上传（issue #147）
+
+4.20.0 对带图请求明确返回 `501`，因为当时只接了文本与工具调用。现在补上官方 IDE
+资源上传三步：`get_resource_upload_url` → 带 `Content-CRC32` 的 PUT →
+`commit_resource_upload_result`，再把返回的 `image_id` 放进 `create_agent_task` 的
+`user_input.messages` 与 `query`。只上传末尾连续 user 消息段中的当前轮图片，历史图片
+继续只保留文字占位，避免多轮重复上传和误导模型。
+
+## 4.20.0 (2026-12-25)
+
+### Fixes
+
+#### CN SOLO 主对话切到 agent-v3 `create_agent_task`（issue #149）
+
+Trae CN 3.4.42/3.4.44 将官方主对话从 `llm_utils_chat` 移到
+`api/agent/v3/create_agent_task`，并要求 harness 请求头与 masticate
+AES-256-GCM 请求体。旧入口继续发送明文 JSON，因而出现
+`4011 access_rejected [U002]` / `1001`，但同账号的目录、用量、签到和刷新仍正常。
+
+CN 消费面板的主对话、号池 failover 与账号探测现在走 agent-v3，模型目录也改为
+官方 `solo_agent` 名册，避免把 `chat_v3` / `solo_coder` 专属模型送进不支持的
+`solo_agent` 通道。请求体按
+`x-request-pin` 派生密钥、以 `x-requested-at` 为 AAD 加密，`thought` /
+`tool_call` / `token_usage` / `turn_completion` 转回现有 SOLO 桥接事件。工具声明、
+参数分片合并、`run_mcp` 解包和工具结果续轮均已覆盖离线回归。协议密钥保留
+`TRAE_AGENT_V3_BASE_KEY` 覆盖入口，便于上游轮换时无需改代码。
+
+`HTTP 403 + 4011/access_rejected` 现在映射为 `429 soft_rate`，不再误判为登录凭据
+失效并把账号永久排除；`1001 not able to authenticate` 则映射为
+`401 authentication`，触发刷新或换号。非 CN 与企业版保留原路径；当前轮带图请求
+在图片上传管道接入前明确返回 `501`，不再悄悄走已知会被拒的旧 CN 入口。
+
+#### 国际版 Free 账号的 remote 套餐门禁回退到 lite
+
+国际版目录优先把同时出现在多个通道的模型归到 `solo_work_remote`，但 Free 账号
+在该通道会收到 `1005`，同一模型在 `solo_work_lite` 却能正常回答。现在仅对国际版
+消费池的 `solo_work_remote + HTTP 402/1005` 重试一次 `solo_work_lite`；CN、企业版
+和其他错误码不重试。实测国际版 Free 账号的 `gpt-5.2` 可正常返回。
+
+验证：`pnpm run check` 135 个文件 / 1748 个测试通过，`pnpm run verify:privacy`
+17 项通过且无 SKIP；真实 CN 与国际版账号均完成最小对话冒烟测试。
+
+## 4.19.26 (2026-12-22)
+
+### Fixes
+
+#### 企业版租户池使用已实测的 CN 版本码（issue #143）
+
+企业版凭据的 edition 虽然是 `cn` / `solo`，但 4.19.25 仍按 route 强制发送 `20260716`，导致 `deepseek-v4.1-flash-1214` 等模型在企业池中不可达。
+
+同版本码对照已确认企业池使用 `20261124` 后新增 15 个可达模型，且 1214 与 `doubao-seed-2.2-turbo` 可正常回复。现在企业版租户池与 CN 消费池一样使用 `20261124`；只有尚无实测的 SG 国际版继续保留 `20260716`。
+
+## 4.19.25 (2026-12-20)
+
+### Fixes
+
+#### CN 消费池使用当前 Trae CN 版本码，恢复 1214 等模型（PR #141 / issue #135）
+
+Trae CN 3.4.38 的 `get_detail_param` 按 `x-app-version-code` / `x-ide-version-code` 返回不同名册：旧值 `20260716` 只有 50 个 config，`20261124` 有 81 个，并新增 `deepseek-v4.1-flash-1214` 与 `doubao-seed-2.2-turbo`。
+
+现在 `cn` / `solo` 凭据的消费池使用 `20261124`；`sg` / `solo-sg` 与企业版租户池继续使用 `20260716`，避免未实测区域继承 CN 行为。纯数字构建号仍原样发送。
+
+## 4.19.24 (2026-12-20)
+
+### Features
+
+#### 账号行积分可查看积分包明细（PR #140）
+
+点击账号池成员行的通用积分数字即可打开明细弹窗，按通用 / 工作 / 其他分组，组内按到期时间从近到远稳定排序，并显示每个包的剩余与总额。数据通过 `poolCreditsOf` 与 `creditPacks` 复用同一次余额读数，不额外请求；旧 Host 没有包数据时显示空状态。
+
+弹窗具备初始焦点、Tab / Shift+Tab 焦点包含、Escape / 遮罩 / 关闭按钮关闭，以及关闭后焦点恢复。
+
+## 4.19.22 (2026-12-16)
+
+### Fixes
+
+#### 模型只吐 DSML 工具调用标记时静默重试一轮（PR #134 / issue #118）
+
+SOLO 桥在 `writeHead` 之前识别「有 tools、无工具调用、只有 DSML 标记、已 done」的响应，丢弃后重试一次。真实分块、usage-before-done、tool-call-only、reasoning-only、带属性开标签均有回归；健康流仍在首个有效 delta 立即放行，不等待整条流结束。
+
+#### 历史 reasoning 镜像到网关实际读取的字段（issue #137）
+
+CN 网关会转发 `reasoning_content`，但模型在四臂对照中只回忆 `reasoning` 字段。现在 SOLO 请求在发送前把历史 assistant 的 `reasoning_content` 镜像到缺失的 `reasoning`；已有值（包括空串、null、非字符串）不覆盖，非 assistant 与空 reasoning 不处理。
+
+### Docs
+
+#### 说明带日期后缀 Remote 快照模型的限制（issue #135）
+
+Remote 目录可见不代表 v3 SOLO 有独立 `config_name`。插件不会把 `deepseek-v4.1-flash-1214` 静默别名到 base，以免选择器显示 1214、实际却运行 base 权重；README 记录了显式绕过与真正支持所需条件。
+
+## 4.19.23 (2026-12-17)
+
+### Fixes
+
+#### 缓存命中恒为 0 时，可由计费记录回填（issue #136，默认关闭）
+
+**症状。** 长会话里 Trae 的 `cacheReadTokens` 始终为 0；同一 `session_id` 的 SSE `token_usage` 报 `prompt_tokens=5120`、`cache_read_input_tokens=0`，而 `get_session_usage` 的 `extra_info` 是 `input_token=5120`、`output_token=8`、`cache_read_token=4096`（以上为合成数值，形状与实测一致）。缓存确实命中，是 SSE 漏报；`prompt_cache_pool_record: null` 不能证明没有缓存。
+
+**做法。** 新增可选 `Config.cacheUsageBackfill`（默认关闭，设置页「能力」区可切换）。开启后，只有当 SSE `usage` 存在、`prompt_tokens_details.cached_tokens === 0` 且流里带有 `metadata.session_id` 时，桥接层才在发出 final usage chunk 前调用 `TraeSoloUpstreamClient.sessionUsage()`：查询 CN 个人账号的 `POST /api/v1/commercial/get_session_usage`，严格校验 `input_token` / `output_token` 与 SSE 的 `prompt_tokens` / `completion_tokens` 完全一致，并且不覆盖任何非零缓存计数。最多 2 次尝试、总预算 1.5 秒；超时、字段不一致、非 CN 路由或接口失败都静默保留 SSE 原始值。未开启时零额外请求。
+
+**测试。** 新增 `tests/cache-backfill.spec.ts` 12 例：匹配回填、保留非零读/写、无 session id、token 不一致重试、请求失败与超时失败开放、开关默认关闭、被 #118 判定为残留丢弃的响应不触发回填、客户端解析与 CN-only 限制；`tests/card-cache-backfill-switch.spec.tsx` 2 例覆盖设置页开关与落盘。`pnpm run typecheck`、`build` 通过；全量 `vitest run` 133 文件 / 1714 例通过；`verify:privacy` 17 项通过。
 
 ## 4.19.21 (2026-12-14)
 

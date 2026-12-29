@@ -1734,6 +1734,7 @@ describe('no test model must not disable check-in or delete (issue #114)', () =>
     expect((within(row).getByRole('button', { name: 'row.poolRowDeleteAria:{"accountName":"AccA"}' }) as HTMLButtonElement).disabled).toBe(false)
     expect((within(row).getByRole('button', { name: 'row.poolRowTest' }) as HTMLButtonElement).disabled).toBe(true)
   })
+
 })
 
 describe('the per-row test button when no model is testable', () => {

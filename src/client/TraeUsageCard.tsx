@@ -483,6 +483,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    */
   const optimisticSettings = useRef<{
     showPointsInMainUi?: boolean | undefined
+    cacheUsageBackfill?: boolean | undefined
     refreshIntervalMinutes?: TraeRefreshIntervalMinutes | undefined
   }>({})
   /** True while a preference is crossing the wire; serializes both writers. */
@@ -492,11 +493,12 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   /**
    * Per-account status (check-in / balances / subscription) shown in each row of
    * the account table, keyed by region then account id. Loaded per account via
-   * `TRAE_ACCOUNT_STATUS_PATH` once the table is shown; a row that failed to
-   * load (or that has not been read yet) simply renders without its figure,
-   * exactly as the composer table treats a missing balance.
+   * `TRAE_ACCOUNT_STATUS_PATH` once the table is shown. A failed read is kept
+   * separately so the row can explain the missing figure instead of presenting
+   * an unexplained disabled check-in control.
    */
   const [accountStatusByRegion, setAccountStatusByRegion] = useState<Record<TraePanel, Record<string, TraeWebAccountState>>>({ cn: {} })
+  const [accountStatusErrorByRegion, setAccountStatusErrorByRegion] = useState<Record<TraePanel, Record<string, string>>>({ cn: {} })
   /** Which account row is claiming right now, so only its button spins. */
   const [claimingFor, setClaimingFor] = useState<string | undefined>(undefined)
   /**
@@ -576,6 +578,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
      * cannot end up on a cadence the write path would have refused.
      */
     refreshIntervalMinutes: refreshIntervalMinutesOf(settingsScope?.getSnapshot().value),
+    cacheUsageBackfill: (unwrapVolatileDeep(settingsScope?.getSnapshot().value) as { cacheUsageBackfill?: unknown } | null)?.cacheUsageBackfill === true,
   }
   /**
    * Ids for the block's label/hint wiring. `useId`, not constants: DSH can mount
@@ -590,6 +593,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    */
   const settingsEdits = {
     showPointsInMainUi: optimisticSettings.current.showPointsInMainUi ?? committedSettings.showPointsInMainUi,
+    cacheUsageBackfill: optimisticSettings.current.cacheUsageBackfill ?? committedSettings.cacheUsageBackfill,
     refreshIntervalMinutes: optimisticSettings.current.refreshIntervalMinutes ?? committedSettings.refreshIntervalMinutes,
   }
   const settingsIds = useId()
@@ -621,7 +625,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * snaps it back instead of leaving the box claiming a value that never landed.
    */
   const writePreference = async (
-    field: 'showPointsInMainUi',
+    field: 'showPointsInMainUi' | 'cacheUsageBackfill',
     value: boolean,
   ): Promise<void> => {
     if (settingsScope === undefined || settingsScope.getSnapshot().writable !== true) return
@@ -631,7 +635,9 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     setSettingsRevision(revision => revision + 1)
     try {
       await writeSettingsField(settingsScope, field, value,
-        readBack => (unwrapVolatileDeep(readBack) as { showPointsInMainUi?: unknown } | null)?.showPointsInMainUi === value)
+        readBack => field === 'showPointsInMainUi'
+          ? (unwrapVolatileDeep(readBack) as { showPointsInMainUi?: unknown } | null)?.showPointsInMainUi === value
+          : (unwrapVolatileDeep(readBack) as { cacheUsageBackfill?: unknown } | null)?.cacheUsageBackfill === value)
     } catch (error: unknown) {
       if (mounted.current) setWriteError(error instanceof Error ? error.message : t('row.requestFailed'))
     } finally {
@@ -1103,17 +1109,24 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    */
   const loadAccountStatus = async (accountId: string, region: TraePanel = activeRegion): Promise<TraeWebAccountState | undefined> => {
     try {
+      if (mounted.current) setAccountStatusErrorByRegion(prev => ({ ...prev, [region]: { ...prev[region], [accountId]: '' } }))
       const url = `${withTraeRegion(TRAE_ACCOUNT_STATUS_PATH, region)}&accountId=${encodeURIComponent(accountId)}`
       const response = await fetch(resolveRequestUrl(url), { headers: { accept: 'application/json' }, credentials: 'same-origin' })
       const body = await response.json().catch(() => ({})) as (TraeWebAccountState & { error?: string })
       if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
       if (mounted.current) {
         setAccountStatusByRegion(prev => ({ ...prev, [region]: { ...prev[region], [accountId]: body } }))
+        setAccountStatusErrorByRegion(prev => ({ ...prev, [region]: { ...prev[region], [accountId]: '' } }))
       }
       return body
-    } catch {
-      // A row that fails to load keeps its seat without a figure — the account
-      // is still switchable, and the failure is not worth an error banner.
+    } catch (error: unknown) {
+      // Keep the account switchable, but do not turn a failed status read into a
+      // permanent unexplained disabled button. The row shows the reason;
+      // reopening the card or a later account action can reload it.
+      if (mounted.current) {
+        const message = error instanceof Error ? error.message : t('row.requestFailed')
+        setAccountStatusErrorByRegion(prev => ({ ...prev, [region]: { ...prev[region], [accountId]: t('row.checkinStatusError', { message }) } }))
+      }
       return undefined
     }
   }
@@ -1238,7 +1251,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     if (!open || !activeRegionOn || status.status !== 'signed-in' || status.accounts.length === 0) return
     const accountsKey = status.accounts.map(account => account.id).join('\u0000')
     const loadedIds = accountStatusByRegion[activeRegion]
-    const todo = status.accounts.filter(account => loadedIds[account.id] === undefined)
+    const failedIds = accountStatusErrorByRegion[activeRegion]
+    const todo = status.accounts.filter(account => loadedIds[account.id] === undefined && failedIds[account.id] === undefined)
     if (todo.length === 0) return
     for (const account of todo) void loadAccountStatus(account.id, activeRegion)
     // `accountsKey` is the identity of the roster being shown: every load lands
@@ -1246,7 +1260,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     // `todo.length === 0` early return — so the loop converges after one pass.
     // `loadAccountStatus` is recreated per render but is only used when `todo`
     // is non-empty, so it is deliberately excluded from the dependency list.
-  }, [open, activeRegionOn, status, accountStatusByRegion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, activeRegionOn, status, accountStatusByRegion, accountStatusErrorByRegion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Switch one region's provider off or on (issue #11). The write carries the
@@ -1962,7 +1976,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
          * A refused credential outranks the failed read — they are the same
          * event seen twice, and only one of them tells the user what to do.
          */
-        readFailedReason: signInRequired ? undefined : state?.checkinError,
+        readFailedReason: signInRequired ? undefined : (state?.checkinError ?? (accountStatusErrorByRegion[activeRegion]?.[accountId] ? accountStatusErrorByRegion[activeRegion][accountId] : undefined)),
         checkedIn: checkin?.checkedIn,
         /**
          * The day's DEVICE budget is gone.
@@ -2200,6 +2214,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           sidebarPanelOn={sidebarPanelOn}
           sidebarPanelBusy={sidebarPanelBusy}
           onToggleSidebarPanel={value => { void writeSidebarPanel(value) }}
+          cacheUsageBackfillOn={settingsEdits.cacheUsageBackfill}
+          onToggleCacheUsageBackfill={value => { void writePreference('cacheUsageBackfill', value) }}
           savingPreferences={savingSettings}
           creditsLabelId={creditsLabelId}
           creditsHintId={creditsHintId}
@@ -2271,6 +2287,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           sidebarPanelOn={sidebarPanelOn}
           sidebarPanelBusy={sidebarPanelBusy}
           onToggleSidebarPanel={value => { void writeSidebarPanel(value) }}
+          cacheUsageBackfillOn={settingsEdits.cacheUsageBackfill}
+          onToggleCacheUsageBackfill={value => { void writePreference('cacheUsageBackfill', value) }}
           savingPreferences={savingSettings}
           creditsLabelId={creditsLabelId}
           creditsHintId={creditsHintId}
