@@ -347,7 +347,7 @@ export const en = {
   // The account pool (per-panel billing pool).
   'row.poolTitle': 'Account pool',
   'row.poolEnabled': 'Enable the account pool',
-  'row.poolEnabledHint': 'When enabled, the plugin selects accounts automatically and tries another account after account rate limits, depleted credits or account failures. When disabled, select the account to use from the account list.',
+  'row.poolEnabledHint': 'When enabled, the plugin picks the usable account with the most remaining credits once a day and keeps it for that day, trying another account temporarily after rate limits, depleted credits or account failures. When disabled, select the account to use from the account list.',
   'row.poolAutoSelect': 'Choose accounts automatically',
   'row.poolAutoSelectHint': 'When off, requests use only the bound account and never fail over. Switch that account from the 「Account in use」 picker at the top of this card.',
   // The picker is on the pool card, and choosing an account there turns the
@@ -869,7 +869,7 @@ export const zh: Record<TraeSettingsKey, string> = {
   // 账号池（按面板的计费池）。
   'row.poolTitle': '账号池',
   'row.poolEnabled': '启用账号池',
-  'row.poolEnabledHint': '开启后，插件自动选择账号；遇到账号限流、积分耗尽或账号故障时尝试换号。关闭后，请从账号列表中选择要使用的账号。',
+  'row.poolEnabledHint': '开启后，插件每天自动选一个剩余积分最多的可用账号，当天固定使用；遇到限流、积分耗尽或账号故障时会临时换号，次日再按积分重选。关闭后，请从账号列表中选择要使用的账号。',
   'row.poolAutoSelect': '自动选择账号',
   'row.poolAutoSelectHint': '关闭后，请求只使用已绑定账号，不会自动换号；可在本卡片顶部的「当前账号」下拉框切换。',
   // 池开时自动挑号，选一个账号就等于把自动挑号关掉——点击前就说清楚，

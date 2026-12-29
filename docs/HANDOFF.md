@@ -1,8 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前已发布版本 **4.20.2**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.3）。4.20.0 / 4.20.1 / 4.20.2 三个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
-> **工作副本现在在 4.20.3（未发布）**：改了「删除确认气泡」与「签到那一列说真话」两件事，版本号已 bump、CHANGELOG 已写，**但还没提交、没打 tag、没建 Release**——发布清单见 §7.2.1。
+> 当前已发布版本 **4.20.3**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.5）。4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 四个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
+> **工作副本就停在 4.20.3 的 tag 上，工作树干净**（`git status` 无未提交改动）。本版四件事：删除确认气泡、签到那一列说真话、设置页的「切换账号」真能切、签到判定归到一份规则——清单见 §7.2.1。
 > **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
@@ -30,11 +30,11 @@
 
 ## 1. 当前状态
 
-当前工作副本的版本号是 **4.20.3**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本仍是 4.20.2**。插件只服务**国内版（CN）**。
+当前工作副本的版本号是 **4.20.3**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本也是 4.20.3**（commit `43d61d6` / tag `v4.20.3`，见 §5.5）。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。4.20.3 在工作副本里，尚未提交/打 tag/建 Release（见 §1.2 与 §7.2.1）。**
+发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。工作副本停在 4.20.3 的 tag 上，工作树干净。**
 
-**4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。
+**4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。**4.20.3 才是本 fork 第一个有功能改动的版本**（四件事，见 §1.2）。
 
 ```text
 DSH PiAiAdapter
@@ -70,7 +70,7 @@ DSH PiAiAdapter
 
 **文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
 
-### 1.2 工作副本里有未发布的改动（4.20.3，待发）
+### 1.2 4.20.3 做了什么（本版已发布）
 
 这一版做了**四件事**：① 账号池的「删除」改成先问一句；② 签到那一列不再说假话；③ 设置页的「切换账号」真的能切；④ 签到判定归到一份规则。
 
@@ -152,7 +152,7 @@ DSH PiAiAdapter
 
 **验证。** `tests/checkin-verdict.spec.ts`（12 例）钉住规则的**顺序**与「没读到 ≠ 没签到」；`tests/pool-checkin-state.spec.ts`（14 例）钉住服务端池投影的新字段；界面上 `tests/card-checkin-signin-required.spec.tsx`（读失败那一条的期望从「按钮还在」改成「没有按钮」）与 `tests/card-pool.spec.tsx` 一并迁到新规则。
 
-**发版状态（2026-12-28）。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 已定稿为 `## 4.20.3 (2026-12-28)` 段，README 双语没动（本次没有安装方式变化）。发版按 `RELEASING.md` 的八步走，清单见 §7.2.1；**本节只记状态，不记结论——发布是否落地、Release 与 `.tgz` 附件的核对结果，以 §5.3 / §5.4 里那条带链接与 sha256 的记录为准**（没有那条记录就是还没发成，别拿本段当凭据）。界面上还看不到：`lib/` 已在本轮重建（见上），但**宿主启动时 import 客户端 bundle**，要**重启 DSH** 才生效（见 §6 的注意事项）。
+**发版状态（2026-12-28，已落地）。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 定稿为 `## 4.20.3 (2026-12-28)` 段，README 双语没动（本次没有安装方式变化）。**已发布**：commit `43d61d6`、tag `v4.20.3`、Release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.3 、附件 `dsh-trae-connect-4.20.3.tgz`（1,095,006 B）——**逐条以 §5.4 / §5.5 为准**，本段只作索引。界面上还看不到：`lib/` 已重建（见上），但**宿主启动时 import 客户端 bundle**，要**重启 DSH** 才生效（见 §6 的注意事项）。
 
 ## 2. 4.20.1 做了三件事（本版）
 

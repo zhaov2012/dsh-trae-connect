@@ -73,7 +73,8 @@ import { poolAutoSelectionEnabled, billableMembers, effectiveMembersOf, pickAcco
 import type { TraePoolCredits, TraePoolMember, TraePoolOutcome, TraePoolProbe } from './account-pool.ts'
 import { checkinAllAccounts, probeUpdatesOf, testAllAccounts, type TraePoolRunnerDeps } from './account-pool-run.ts'
 import type { TraePoolCheckinRow, TraePoolTestRow } from './account-pool-run.ts'
-import { dropTraePoolProbe, readTraePoolProbes, writeTraePoolProbes } from './account-pool-store.ts'
+import { dropTraePoolProbe, readTraePoolDailyPick, readTraePoolProbes, writeTraePoolDailyPick, writeTraePoolProbes } from './account-pool-store.ts'
+import { resolveDailyPick } from './pool-daily.ts'
 
 export {
   adaptLegacyPiAiContext,
@@ -603,9 +604,9 @@ const regionStateConfig = z.object({
   // is a fixed minimal chat — offering a size selector here would promise a
   // measurement the probe does not make.
   pool: z.object({
-    autoSelect: z.boolean().default(true).description('自动选择账号并在失败时换号。关闭后只使用已绑定账号，可在账号池卡片顶部的账号下拉框切换。'),
+    autoSelect: z.boolean().default(true).description('每天自动选一次剩余积分最多的账号，当天固定使用，并在失败时换号。关闭后只使用已绑定账号，可在账号池卡片顶部的账号下拉框切换。'),
     autoCheckin: z.boolean().default(false).description('每日自动签到：仅国内个人账号，遵守设备每日奖励限制。'),
-    enabled: z.boolean().default(false).description('账号池：打开后本面板由池中可用账号轮流计费（关闭时按下面的绑定账号）'),
+    enabled: z.boolean().default(false).description('账号池：打开后本面板由池中每天选出的账号计费（关闭时按下面的绑定账号）'),
     targetModelId: z.string().default('').description('账号池测速使用的模型 id（留空 = 自动选择免费模型）'),
     memberAccountIds: z.array(z.string()).default([]).description('加入本面板账号池的账号 id（显式勾选，默认为空）'),
     // 0 = the historical one-word probe. A larger value pads the probe request so
@@ -1894,7 +1895,28 @@ export function apply(ctx: Context, config: Config): void {
       return undefined
     }
     try {
-      const winner = pickAccount(await poolBillableMembers(panel), Date.now())
+      // 每天选一次（剩余积分最多的可用账号），当天沿用；只有跨天或当日账号被排除
+      // （限流冷却 / 失效 / 移出池）才重挑。failover 不经过这里、也不改这份记录。
+      const nowMs = Date.now()
+      const stored = await readTraePoolDailyPick(panel)
+      let members = await poolBillableMembers(panel)
+      if (resolveDailyPick(stored, members, nowMs).changed) {
+        // 真正要重选时才补齐缺失的余额读数。冷缓存若全部当 0 分会退化成按
+        // token 新旧/字母序挑，「选剩余积分最多的那个」就成了空话；同时只给
+        // 15s 总预算，读不出来的账号退回按未知积分处理，绝不卡住首条请求。
+        await Promise.race([
+          Promise.all(members.map(member => member.credits === undefined
+            ? poolCreditsOfAccount(panel, member.account.id).catch(() => undefined)
+            : undefined)),
+          new Promise(resolve => setTimeout(resolve, 15_000)),
+        ])
+        members = await poolBillableMembers(panel)
+      }
+      const decision = resolveDailyPick(stored, members, nowMs)
+      if (decision.changed) await writeTraePoolDailyPick(panel, decision.pick)
+      const winner = decision.pick === undefined
+        ? undefined
+        : { id: decision.pick.accountId }
       store.setRotatedAccount(winner?.id)
       return winner?.id
     } catch {

@@ -42,7 +42,7 @@ const t = ((key: TraeSettingsKey, params?: Record<string, unknown>) =>
  */
 function poolRow(name: string): HTMLElement | undefined {
   const section = screen.getByRole('region', { name: 'row.poolTitle' })
-  const rows = Array.from(section.querySelectorAll('.dsm-trae-pool-row'))
+  const rows = Array.from(section.querySelectorAll<HTMLElement>('.dsm-trae-pool-row'))
   return rows.find(row => (row.textContent ?? '').includes(name))
 }
 

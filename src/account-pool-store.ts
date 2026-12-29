@@ -27,6 +27,7 @@ import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome as resolveHome } from '@deepseek-ai/dsh-home-paths'
 import { parseUpstreamResetAt } from './reset-time.ts'
 import type { TraePoolProbe, TraePoolProbeSource } from './account-pool.ts'
+import { isTraePoolDailyPick, type TraePoolDailyPick } from './pool-daily.ts'
 import type { TraePanel } from './region.ts'
 
 /** On-disk format version; readers reject anything else. */
@@ -40,6 +41,65 @@ interface PoolDocument {
   version: typeof STORE_FORMAT_VERSION
   /** Account id → its most recent measurement of the panel's target model. */
   probes: Record<string, TraePoolProbe>
+  /**
+   * Optional "today's automatic pick" record. Optional on format version 1 so a
+   * store written before the daily rule existed still loads unchanged — and so
+   * every read-modify-write below MUST carry it forward rather than rebuilding
+   * `{ version, probes }` and erasing it.
+   */
+  daily?: TraePoolDailyPick
+}
+
+interface PoolSnapshot {
+  probes: Record<string, TraePoolProbe>
+  daily?: TraePoolDailyPick
+}
+
+/** Read the whole document (probes + optional daily pick) in one parse. */
+async function readPoolSnapshot(panel: TraePanel): Promise<PoolSnapshot> {
+  let raw: string
+  try {
+    raw = await readFile(traePoolStorePath(panel), 'utf8')
+  } catch {
+    return { probes: {} }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { probes: {} }
+  }
+  if (typeof parsed !== 'object' || parsed === null) return { probes: {} }
+  const document = parsed as Partial<PoolDocument>
+  if (document.version !== STORE_FORMAT_VERSION) return { probes: {} }
+  if (typeof document.probes !== 'object' || document.probes === null) return { probes: {} }
+  const probes: Record<string, TraePoolProbe> = {}
+  for (const [accountId, probe] of Object.entries(document.probes)) {
+    if (accountId === '' || !isProbe(probe)) continue
+    const retryAtMs = retryAtMsOf(probe)
+    const source = knownProbeSource(probe.source)
+    probes[accountId] = {
+      outcome: probe.outcome,
+      atMs: probe.atMs,
+      ...source === undefined ? {} : { source },
+      ...retryAtMs === undefined ? {} : { retryAtMs },
+      ...probe.message === undefined ? {} : { message: probe.message },
+      ...probe.accountName === undefined ? {} : { accountName: probe.accountName },
+      ...probe.modelId === undefined ? {} : { modelId: probe.modelId },
+    }
+  }
+  return {
+    probes,
+    ...isTraePoolDailyPick(document.daily) ? { daily: document.daily } : {},
+  }
+}
+
+function poolDocumentOf(snapshot: PoolSnapshot): PoolDocument {
+  return {
+    version: STORE_FORMAT_VERSION,
+    probes: snapshot.probes,
+    ...snapshot.daily === undefined ? {} : { daily: snapshot.daily },
+  }
 }
 
 /** Whether a parsed value looks like a stored probe. */
@@ -120,38 +180,14 @@ function retryAtMsOf(probe: TraePoolProbe): number | undefined {
 export async function readTraePoolProbes(
   panel: TraePanel,
 ): Promise<Record<string, TraePoolProbe>> {
-  let raw: string
-  try {
-    raw = await readFile(traePoolStorePath(panel), 'utf8')
-  } catch {
-    return {}
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return {}
-  }
-  if (typeof parsed !== 'object' || parsed === null) return {}
-  const document = parsed as Partial<PoolDocument>
-  if (document.version !== STORE_FORMAT_VERSION) return {}
-  if (typeof document.probes !== 'object' || document.probes === null) return {}
-  const probes: Record<string, TraePoolProbe> = {}
-  for (const [accountId, probe] of Object.entries(document.probes)) {
-    if (accountId === '' || !isProbe(probe)) continue
-    const retryAtMs = retryAtMsOf(probe)
-    const source = knownProbeSource(probe.source)
-    probes[accountId] = {
-      outcome: probe.outcome,
-      atMs: probe.atMs,
-      ...source === undefined ? {} : { source },
-      ...retryAtMs === undefined ? {} : { retryAtMs },
-      ...probe.message === undefined ? {} : { message: probe.message },
-      ...probe.accountName === undefined ? {} : { accountName: probe.accountName },
-      ...probe.modelId === undefined ? {} : { modelId: probe.modelId },
-    }
-  }
-  return probes
+  return (await readPoolSnapshot(panel)).probes
+}
+
+/** Today's persisted automatic pick for one panel, if any. */
+export async function readTraePoolDailyPick(
+  panel: TraePanel,
+): Promise<TraePoolDailyPick | undefined> {
+  return (await readPoolSnapshot(panel)).daily
 }
 
 /**
@@ -240,15 +276,12 @@ export async function writeTraePoolProbes(
   const path = traePoolStorePath(panel)
   try {
     await withFileLock(path, async () => {
-      const existing = await readTraePoolProbes(panel)
-      const merged: Record<string, TraePoolProbe> = { ...existing }
+      const snapshot = await readPoolSnapshot(panel)
+      const merged: Record<string, TraePoolProbe> = { ...snapshot.probes }
       for (const [accountId, update] of Object.entries(updates)) {
-        merged[accountId] = mergePoolProbe(existing[accountId], update)
+        merged[accountId] = mergePoolProbe(snapshot.probes[accountId], update)
       }
-      const document: PoolDocument = {
-        version: STORE_FORMAT_VERSION,
-        probes: merged,
-      }
+      const document = poolDocumentOf({ probes: merged, ...snapshot.daily === undefined ? {} : { daily: snapshot.daily } })
       await writeFileAtomic(path, `${JSON.stringify(document, null, 2)}\n`, {
         mode: 0o600,
         dirMode: 0o700,
@@ -274,16 +307,48 @@ export async function writeTraePoolProbes(
  * would write that stale snapshot back and silently discard the measurements
  * the batch had just learned.
  */
+/**
+ * Persist (or with `undefined`, clear) one panel's daily automatic pick.
+ *
+ * Read-modify-write under the same lock as the probe writers, carrying `probes`
+ * forward untouched: a pool selection must never clobber fresh measurements.
+ */
+export async function writeTraePoolDailyPick(
+  panel: TraePanel,
+  pick: TraePoolDailyPick | undefined,
+): Promise<void> {
+  const path = traePoolStorePath(panel)
+  try {
+    await withFileLock(path, async () => {
+      const snapshot = await readPoolSnapshot(panel)
+      const document = poolDocumentOf({
+        probes: snapshot.probes,
+        ...pick === undefined ? {} : { daily: pick },
+      })
+      await writeFileAtomic(path, `${JSON.stringify(document, null, 2)}\n`, {
+        mode: 0o600,
+        dirMode: 0o700,
+      })
+    })
+  } catch {
+    // Same contract as writeTraePoolProbes: a disk failure must not fail routing.
+  }
+}
+
 export async function dropTraePoolProbe(panel: TraePanel, accountId: string): Promise<void> {
   const path = traePoolStorePath(panel)
   await withFileLock(path, async () => {
-    const existing = await readTraePoolProbes(panel)
-    if (existing[accountId] === undefined) return
+    const snapshot = await readPoolSnapshot(panel)
+    if (snapshot.probes[accountId] === undefined) return
     const probes: Record<string, TraePoolProbe> = {}
-    for (const [id, probe] of Object.entries(existing)) {
+    for (const [id, probe] of Object.entries(snapshot.probes)) {
       if (id !== accountId) probes[id] = probe
     }
-    await writeFileAtomic(path, `${JSON.stringify({ version: STORE_FORMAT_VERSION, probes }, null, 2)}\n`, {
+    const document = poolDocumentOf({
+      probes,
+      ...snapshot.daily === undefined ? {} : { daily: snapshot.daily },
+    })
+    await writeFileAtomic(path, `${JSON.stringify(document, null, 2)}\n`, {
       mode: 0o600,
       dirMode: 0o700,
     })
