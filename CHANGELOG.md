@@ -1,8 +1,8 @@
 # Changelog
 
-## 4.21.0 (2026-12-29)
+## 4.21.0 (2026-12-30)
 
-本 fork 合并上游 4.20.6（保留只服务国内版 CN 与网页登录）。本版包含两部分：尚未单独发布的 fork 4.20.4（账号池每日固定选剩余积分最多的账号）和上游 4.20.0–4.20.6 的修复。上游 4.20.0–4.20.6 原文附在下方备查（其中企业版/国际版与旧渠道描述仅对应上游多供应商版本，本 fork 仍只服务国内版）。
+本 fork 合并上游 4.20.6（保留只服务国内版 CN 与网页登录）。本版包含三部分：尚未单独发布的 fork 4.20.4（账号池每日固定选剩余积分最多的账号）、上游 4.20.0–4.20.6 的修复，以及 12-30 收尾的账号池测试/幽灵行修复。上游 4.20.0–4.20.6 原文附在下方备查（其中企业版/国际版与旧渠道描述仅对应上游多供应商版本，本 fork 仍只服务国内版）。
 
 ### Changes
 
@@ -15,6 +15,18 @@
 - 仍只保留国内版：企业版/国际版目录并集与 `allowTenantConfigured` 在 CN 面板不启用；上游多账号签到状态读取失败原因（issue #161）并入账号名册行签到判定（读失败显示原因，不伪造「已签到」）。
 - 版本号从 fork 未发布的 4.20.4 直接升到 4.21.0，避免与上游已发布的 4.20.4/4.20.5/4.20.6 版本号混淆。
 
+
+#### 账号池测试与幽灵行：12-30 收尾的修复
+
+**手动选择的测试模型立即生效。** 以前卡片上「账号测试模型」的下拉改了没保存时，测试按钮读的还是**存好的**偏好；批量测试在 `src/web-status.ts` 里甚至把 `targetModelId ?? ''` 原样传给 runner，没解析过的自动模式因此拿到空串。现在单条与批量请求都带 `modelId` 查询参数（`withTraePoolModel`），路由先取显式参数、再回落到偏好，并统一用 `resolveTargetModel` 对照面板目录校验；Host 的 `testOne` / `test` 收到的都是解析后的真实模型 id。对应 `src/status-paths.ts`、`src/web-status.ts`、`src/index.ts`、`src/client/AccountPool.tsx`。
+
+**目录里没有免费模型时，自动测试不再被禁用。** `resolveTargetModel` 在找不到 0 倍率模型后，回退到目录里 `creditMultiplier` 最低的模型并返回新来源 `lowest-cost`；只有目录本身为空才是 `none`。自动测试是显式动作，回退会花积分，所以卡片在 `targetModelSource === 'lowest-cost'` 时显示 `row.poolTargetFallbackPaid`（会消耗积分），文案同步改为「自动（优先免费模型）」。
+
+**幽灵行只移出名单，不删账号。** 以前的幽灵行确认按钮走的是 `deleteAccount`，会调用 `/delete` 并登出账号；可那份本地凭据早已不存在。现在 `removeGhost` 只把该 id 从 `regions.<panel>.pool.memberAccountIds` 扣掉（读回校验），不调用 `/delete`、不登出、不删任何凭据，`DeleteConfirm` 新增 `question` 覆盖气泡文案。同一处还把 UID 融合前的旧别名从幽灵行渲染里滤掉（以 Host 投影的 `memberAccountIds` 为准）。
+
+**过期或已自愈的 4011 限流记录不再挂在行上。** `traeWebPool` 投影每一行时先用 `healPoolProbe` 纠正历史记录，再把「冷却已过的瞬时失败」整条隐藏，避免继续显示「被限流」和旧错误体；`ProbeResult` 另外抑制含 `4011` / `access_rejected` 的原始 detail，只留状态标签，完整记录仍在存储里。
+
+**验证。** 新增用例分布在 `tests/account-pool-route.spec.ts`（批量收到解析后的模型 id、单条/批量认 `modelId` 参数）、`tests/account-pool-store.spec.ts`（过期的限流行不再输出 probe）、`tests/account-pool.spec.ts`（无免费模型回退 `lowest-cost`、空目录才是 `none`）、`tests/card-pool.spec.tsx`（幽灵行只写名单、不发 fetch；4011 detail 不显示）与 `tests/pool-4011-heal.spec.ts`。全量 `pnpm exec vitest run` 147 文件 / 1948 例全过，`pnpm run typecheck` exit 0，`pnpm run verify:privacy` 17 项全过、无 skip（OCR 为 OK）。
 
 #### Changes
 

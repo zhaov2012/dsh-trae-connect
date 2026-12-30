@@ -296,8 +296,13 @@ describe('pickFreeModel / resolveTargetModel', () => {
     expect(target.modelId).toBeUndefined()
   })
 
-  it('reports none when the panel offers no free model', () => {
-    expect(resolveTargetModel([{ id: 'paid', name: 'Paid', creditMultiplier: 2 }], undefined)).toEqual({ source: 'none' })
+  it('falls back to a paid model in the catalog when no free model exists, so tests are not bricked', () => {
+    const target = resolveTargetModel([{ id: 'paid', name: 'Paid', creditMultiplier: 2 }], undefined)
+    expect(target).toEqual({ modelId: 'paid', source: 'lowest-cost' })
+  })
+
+  it('reports none only when the catalog itself is empty', () => {
+    expect(resolveTargetModel([], undefined)).toEqual({ source: 'none' })
   })
 })
 

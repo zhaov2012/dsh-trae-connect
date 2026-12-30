@@ -576,7 +576,7 @@ export function pickFreeModel(
  * advice (refresh the catalog / pick another model), and collapsing them would make
  * the card say the wrong one.
  */
-export type TraePoolTargetSource = 'preferred' | 'free' | 'none' | 'stale'
+export type TraePoolTargetSource = 'preferred' | 'free' | 'lowest-cost' | 'none' | 'stale'
 
 /** The resolved target model, and where the choice came from. */
 export interface TraePoolTarget {
@@ -617,7 +617,14 @@ export function resolveTargetModel(
       : { staleModelId: preferredId, source: 'stale' }
   }
   const free = pickFreeModel(catalog)
-  return free === undefined ? { source: 'none' } : { modelId: free.id, source: 'free' }
+  if (free !== undefined) return { modelId: free.id, source: 'free' }
+  // Automatic mode used to brick manual testing whenever Trae listed no 0-cost
+  // model (`source: 'none'`, disabled Test buttons). Manual tests are an explicit
+  // user action, so fall back to the cheapest listed model instead; the card
+  // labels it `lowest-cost` so the user knows the probe spends credits.
+  const priced = catalog.filter(model => model.creditMultiplier !== undefined)
+    .sort((a, b) => (a.creditMultiplier ?? 0) - (b.creditMultiplier ?? 0))[0] ?? catalog[0]
+  return priced === undefined ? { source: 'none' } : { modelId: priced.id, source: 'lowest-cost' }
 }
 
 /**

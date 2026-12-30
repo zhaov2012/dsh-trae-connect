@@ -80,6 +80,8 @@ export const TRAE_POOL_PATH = '/plugins/dsh-trae-connect/pool'
 export const TRAE_POOL_ACTION_PARAM = 'action'
 /** Query parameter naming ONE pool account a per-row request addresses. */
 export const TRAE_POOL_ACCOUNT_PARAM = 'accountId'
+/** Query parameter overriding the test model for one pool test request. */
+export const TRAE_POOL_MODEL_PARAM = 'modelId'
 /** The pool batch actions. `remove` and `delete` are per-account and never batch-wide. */
 export type TraePoolAction = 'checkin' | 'test' | 'remove' | 'delete'
 /** Read the pool action off a request URL; unknown/absent means undefined. */
@@ -125,6 +127,27 @@ export function withTraePoolAction(panel: TraePanel, action: TraePoolAction): st
  */
 export function withTraePoolAccount(panel: TraePanel, action: TraePoolAction, accountId: string): string {
   return `${withTraePoolAction(panel, action)}&${TRAE_POOL_ACCOUNT_PARAM}=${encodeURIComponent(accountId)}`
+}
+
+/**
+ * Append an explicit `modelId` override to a pool action URL.
+ *
+ * Without this, an unsaved target-model choice in the settings card was silently
+ * ignored on Test (the route read only the saved preference) and the automatic
+ * batch passed `''` to the runner. A stale or hand-edited override is still
+ * validated by the Host against its catalog before any credit is spent.
+ */
+export function withTraePoolModel(url: string, modelId: string): string {
+  if (modelId === '') return url
+  return `${url}&${TRAE_POOL_MODEL_PARAM}=${encodeURIComponent(modelId)}`
+}
+
+/** Read the optional `modelId` override off a pool request URL. */
+export function poolModelIdOf(url: string): string | undefined {
+  const at = url.indexOf('?')
+  if (at === -1) return undefined
+  const value = new URLSearchParams(url.slice(at + 1)).get(TRAE_POOL_MODEL_PARAM)
+  return value === null || value.trim() === '' ? undefined : value.trim()
 }
 
 /**
@@ -379,11 +402,11 @@ export interface TraeWebPool {
   targetModelId?: string
   /**
    * Where the target came from. `'stale'` means the SAVED id is no longer in the
-   * catalog — a distinct state from `'none'` (no free model exists), because the
-   * two need opposite advice (offer a way back to automatic / say there is no
-   * free model at all).
+   * catalog — a distinct state from `'none'` (catalog is empty). `'lowest-cost'`
+   * means automatic mode found no free model and fell back to the cheapest paid
+   * one in the catalog.
    */
-  targetModelSource: 'preferred' | 'free' | 'none' | 'stale'
+  targetModelSource: 'preferred' | 'free' | 'lowest-cost' | 'none' | 'stale'
   /**
    * How much text a pool test sends (0 = the minimal probe). Always a number so
    * the card's select has a value to show; the saved preference is the default.

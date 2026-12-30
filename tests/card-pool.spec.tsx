@@ -233,7 +233,7 @@ function poolRow(name: string): HTMLElement {
  * twice; this helper does both steps.
  */
 function clickDelete(name: string): void {
-  fireEvent.click(within(poolRow(name)).getByRole('button', { name: /row\.poolRowDeleteAria|row\.poolGhostDeleteAria/ }))
+  fireEvent.click(within(poolRow(name)).getByRole('button', { name: /row\.poolRowDeleteAria|row\.poolGhostDeleteAria|row\.poolGhostRemoveAria/ }))
   fireEvent.click(screen.getByRole('button', { name: /row\.poolDeleteConfirmOkAria/ }))
 }
 
@@ -373,7 +373,7 @@ describe('the batch check-in action', () => {
 describe('AccountPool card section', () => {
   it('renders rows from a pool document, including a ghost member and its delete action', () => {
     // Seed the saved cn membership so the DRAFT starts with acc-a AND the ghost.
-    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
+    const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
     renderPool(ghostPool({ deleteSupported: true }), scope)
 
     const section = poolSection()
@@ -385,7 +385,7 @@ describe('AccountPool card section', () => {
     const ghostRow = poolRow('GhostOne')
     expect(within(ghostRow).getByText('row.poolExcludedUnusable')).toBeTruthy()
     // Ghost delete aria targets the ghost, not a live account.
-    const remove = within(ghostRow).getByRole('button', { name: /row\.poolGhostDeleteAria/ }) as HTMLButtonElement
+    const remove = within(ghostRow).getByRole('button', { name: /row\.poolGhostDeleteAria|row\.poolGhostRemoveAria/ }) as HTMLButtonElement
     expect(remove).toBeTruthy()
   })
 
@@ -854,10 +854,8 @@ describe('the destructive delete action', () => {
   it('drops a ghost row once its saved membership is gone', async () => {
     const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
     renderPool(ghostPool({ deleteSupported: true }), scope)
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-      expect(String(input)).toBe(withTraePoolAccount('cn', 'delete', 'ghost-1'))
-      return new Response(JSON.stringify({ accountId: 'ghost-1', deleted: true, stillSignedIn: false }), { status: 200 })
-    }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
 
     expect(within(poolSection()).getByText('GhostOne')).toBeTruthy()
     clickDelete('GhostOne')
@@ -865,6 +863,7 @@ describe('the destructive delete action', () => {
     await waitFor(() => { expect(calls.length).toBe(1) })
     const written = calls[0]!.value as { cn?: { pool?: { memberAccountIds?: string[] } } }
     expect(written.cn?.pool?.memberAccountIds).toEqual(['acc-a'])
+    expect(fetchMock).not.toHaveBeenCalled()
     await waitFor(() => { expect(within(poolSection()).queryByText('GhostOne')).toBeNull() })
   })
 
@@ -1128,16 +1127,37 @@ describe('the delete asks before it acts', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('the ghost row asks too', () => {
-    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
+  it('the ghost row only removes its saved membership, never deleting a credential', async () => {
+    const { scope, calls } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a', 'ghost-1'] }))
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     renderPool(ghostPool({ deleteSupported: true }), scope)
 
-    fireEvent.click(within(poolRow('GhostOne')).getByRole('button', { name: /row\.poolGhostDeleteAria/ }))
+    fireEvent.click(within(poolRow('GhostOne')).getByRole('button', { name: /row\.poolGhostRemoveAria/ }))
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(screen.getByText('row.poolDeleteConfirmQuestion:{"accountName":"GhostOne"}')).toBeTruthy()
+    expect(screen.getByText('row.poolGhostRemoveConfirm:{"accountName":"GhostOne"}')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /row\.poolDeleteConfirmOkAria/ }))
+    await waitFor(() => {
+      expect(calls.length).toBeGreaterThan(0)
+      const regions = calls.at(-1)!.value as { cn?: { pool?: { memberAccountIds?: string[] } } }
+      expect(regions.cn?.pool?.memberAccountIds).toEqual(['acc-a'])
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('hides an expired rate-limit message and a raw 4011 detail from the probe cell', () => {
+    const { scope } = makeScope(pooledInitial({ enabled: true, memberAccountIds: ['acc-a'] }))
+    renderPool(basePool({
+      accounts: [{
+        accountId: 'acc-a', accountName: 'AccA', current: true, member: true, reachable: true,
+        generalAvailable: 30,
+        probe: { outcome: 'rate-limited', atMs: Date.now() - 3600_000, message: 'authentication: {"code":4011,"message":"access_rejected [U002]"}' },
+      }],
+    }), scope)
+    const row = poolRow('AccA')
+    expect(within(row).queryByText(/access_rejected/)).toBeNull()
   })
 
   it('only one row is asked at a time', () => {

@@ -21,6 +21,7 @@ import {
   nextRegionPool,
   withTraePoolAction,
   withTraePoolAccount,
+  withTraePoolModel,
 } from '../status-paths.ts'
 import type {
   TraePanel,
@@ -390,9 +391,15 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
   const knownIds = useMemo(() => new Set(pool.accounts.map(account => account.accountId)), [pool])
   const ghosts = useMemo(() => {
     const names = pool.memberNames ?? {}
+    // Prefer the Host's canonical saved membership when present: raw settings
+    // can still carry a pre-UID-fusion id (`legacyIds` alias) that the Host has
+    // already folded into a real account row — drawing it again as a ghost is
+    // the phantom row users kept trying to delete.
+    const canonicalSaved = Array.isArray(pool.memberAccountIds) ? new Set(pool.memberAccountIds) : undefined
     const result: { accountId: string; accountName: string }[] = []
     for (const id of saved.memberAccountIds ?? []) {
       if (knownIds.has(id)) continue
+      if (canonicalSaved !== undefined && !canonicalSaved.has(id)) continue
       // A blank saved name must not render as an empty row: the row is how the
       // user finds and deletes the copy, so fall back to the id it is keyed by.
       const name = names[id]
@@ -530,7 +537,7 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
     const controller = new AbortController()
     const timer = setTimeout(() => { controller.abort() }, POOL_TEST_TIMEOUT_MS)
     try {
-      const response = await fetch(resolveRequestUrl(withTraePoolAction(panel, 'test')), { method: 'POST', signal: controller.signal })
+      const response = await fetch(resolveRequestUrl(withTraePoolModel(withTraePoolAction(panel, 'test'), targetModelId)), { method: 'POST', signal: controller.signal })
       // Checked BEFORE the stream is read. A refusal (409 no-target-model, 403,
       // 503) carries a plain JSON body, and feeding that to the NDJSON reader
       // yielded zero lines — which the caller then reported as "the pool
@@ -580,7 +587,7 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
     const controller = new AbortController()
     const timer = setTimeout(() => { controller.abort() }, POOL_TEST_TIMEOUT_MS)
     try {
-      const response = await fetch(resolveRequestUrl(withTraePoolAccount(panel, 'test', account.accountId)), { method: 'POST', signal: controller.signal })
+      const response = await fetch(resolveRequestUrl(withTraePoolModel(withTraePoolAccount(panel, 'test', account.accountId), targetModelId)), { method: 'POST', signal: controller.signal })
       // Same reason as the batch above: a 409/403/503 body is JSON, not NDJSON.
       if (!response.ok) throw new Error(await poolFailureOf(t, response))
       let sawAny = false
@@ -646,6 +653,53 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
           && (readPool.probeInputTokens ?? 0) === (base.probeInputTokens ?? 0)
       },
     )
+  }
+
+  /**
+   * Remove a saved-but-unreachable (ghost) membership entry from the pool list
+   * ONLY. Unlike `deleteAccount`, this NEVER calls `/delete` and never signs
+   * the account out or deletes a credential copy — the ghost's local copy is
+   * already gone or unreadable, so deleting it from this machine would be both
+   * misleading and destructive. Writes the Host-canonical membership minus the
+   * removed id, which also cleans stale pre-fusion aliases out of settings.
+   */
+  const removeGhost = async (ghost: { accountId: string; accountName: string }): Promise<void> => {
+    if (busy !== undefined || deletingIds.has(ghost.accountId)) return
+    setConfirmingDeleteKey(undefined)
+    setBusy('delete')
+    setDeletingIds(prev => new Set(prev).add(ghost.accountId))
+    try {
+      const scope = settingsScope
+      if (scope === undefined) throw new Error(t('row.poolLogSaveFailed'))
+      const base = regionPoolOf(scope.getSnapshot().value, panel)
+      const source = Array.isArray(pool.memberAccountIds) ? pool.memberAccountIds : (base.memberAccountIds ?? [])
+      const next = source.filter(id => id !== ghost.accountId)
+      await writeSettingsField(
+        scope,
+        'regions',
+        nextRegionPool(scope.getSnapshot().value, panel, { ...base, memberAccountIds: next }),
+        readBack => {
+          const readPool = regionPoolOf(readBack, panel)
+          return !readPool.memberAccountIds?.includes(ghost.accountId)
+        },
+      )
+      setSelected(prev => {
+        const nextSet = new Set(prev)
+        nextSet.delete(ghost.accountId)
+        return nextSet
+      })
+      pushLog('ok', t('row.poolGhostRemoved', { accountName: ghost.accountName }))
+      await onRefresh?.()
+    } catch (error: unknown) {
+      pushLog('error', t('row.poolLogSaveFailed'))
+    } finally {
+      setDeletingIds(prev => {
+        const next = new Set(prev)
+        next.delete(ghost.accountId)
+        return next
+      })
+      setBusy(undefined)
+    }
   }
 
   /**
@@ -1116,8 +1170,8 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
               confirming={confirmingDeleteKey === ghostDeleteKey(ghost.accountId)}
               onArmDelete={() => { setConfirmingDeleteKey(ghostDeleteKey(ghost.accountId)) }}
               onCancelDelete={closeConfirm}
-              onConfirmDelete={() => { setConfirmingDeleteKey(undefined); void deleteAccount(ghost) }}
-              canDelete={pool.deleteSupported === true}
+              onConfirmDelete={() => { setConfirmingDeleteKey(undefined); void removeGhost(ghost) }}
+              canDelete={writable}
             />
           ))}
         </div>
@@ -1211,6 +1265,9 @@ export function AccountPool({ panel, pool, models, t, settingsScope, onChanged, 
             : null}
           {pool.targetModelSource === 'none'
             ? <p className="dsm-trae-pool-target-none" role="status">{t('row.poolTargetNone')} — {t('row.poolTargetNoneHint')}</p>
+            : null}
+          {pool.targetModelSource === 'lowest-cost' && pool.targetModelId !== undefined
+            ? <p className="dsm-trae-pool-target-none" role="status">{t('row.poolTargetFallbackPaid', { model: pool.targetModelId })}</p>
             : null}
 
         {probeSupported
@@ -1660,7 +1717,8 @@ function MemberGhostRow({ ghost, checked, onToggle, t, disabled, deleting, confi
           ? <DeleteConfirm
               accountName={ghost.accountName}
               caption={deleting ? t('row.poolRowDeleting') : t('row.poolRowDelete')}
-              ariaLabel={t('row.poolGhostDeleteAria', { accountName: ghost.accountName })}
+              ariaLabel={t('row.poolGhostRemoveAria', { accountName: ghost.accountName })}
+              question={t('row.poolGhostRemoveConfirm', { accountName: ghost.accountName })}
               disabled={disabled}
               deleting={deleting}
               open={confirming}
@@ -1700,6 +1758,12 @@ interface ProbeResultProps {
 
 function ProbeResult({ outcome, modelId, atMs, source, detail, poolModelId, t, relativeAt, now }: ProbeResultProps): ReactElement {
   const tone = outcome === 'ok' ? 'ok' : 'warn'
+  // A 4011 detail left over on an older host (or a non-excluding rate limit)
+  // reads as `authentication: {"code":4011,"message":"access_rejected ..."}`.
+  // Showing that raw body next to 「被限流」 makes users think the account is
+  // broken even after its cooldown elapsed; suppress the raw body and let the
+  // status label speak. Real diagnosis stays in the stored record.
+  const visibleDetail = detail !== undefined && /4011|access_rejected/i.test(detail) ? undefined : detail
   // Compared against the SAVED resolution, not the draft: a model the user is
   // merely considering must not make every row suddenly reprint its id.
   const modelDiffers = modelId !== undefined && modelId !== poolModelId
@@ -1721,7 +1785,7 @@ function ProbeResult({ outcome, modelId, atMs, source, detail, poolModelId, t, r
         : sourceLabel === ''
           ? null
           : <span className="dsm-trae-pool-probe-meta">{sourceLabel}</span>}
-      {detail !== undefined && detail !== '' ? <span className="dsm-trae-pool-probe-detail">{detail}</span> : null}
+      {visibleDetail !== undefined && visibleDetail !== '' ? <span className="dsm-trae-pool-probe-detail">{visibleDetail}</span> : null}
     </div>
   )
 }

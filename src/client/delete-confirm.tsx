@@ -51,9 +51,11 @@ export interface DeleteConfirmProps {
   /** The user confirmed: delete. */
   onConfirm: () => void
   t: DeleteConfirmT
+  /** Override the bubble question when the action is a non-destructive removal. */
+  question?: string
 }
 
-export function DeleteConfirm({ accountName, caption, ariaLabel, disabled, deleting, open, onOpen, onClose, onConfirm, t }: DeleteConfirmProps): ReactElement {
+export function DeleteConfirm({ accountName, caption, ariaLabel, disabled, deleting, open, onOpen, onClose, onConfirm, t, question }: DeleteConfirmProps): ReactElement {
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const bubbleRef = useRef<HTMLDivElement | null>(null)
   const [arrowLeft, setArrowLeft] = useState<number | undefined>(undefined)
@@ -213,10 +215,10 @@ export function DeleteConfirm({ accountName, caption, ariaLabel, disabled, delet
               className="dsm-trae-pool-confirm"
               role="dialog"
               tabIndex={-1}
-              aria-label={t('row.poolDeleteConfirmQuestion', { accountName })}
+              aria-label={question ?? t('row.poolDeleteConfirmQuestion', { accountName })}
               style={style}
             >
-              <span className="dsm-trae-pool-confirm-text">{t('row.poolDeleteConfirmQuestion', { accountName })}</span>
+              <span className="dsm-trae-pool-confirm-text">{question ?? t('row.poolDeleteConfirmQuestion', { accountName })}</span>
               <button
                 type="button"
                 className="dsm-trae-pool-confirm-cancel"

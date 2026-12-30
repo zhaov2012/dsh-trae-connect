@@ -289,6 +289,26 @@ describe('traeWebPool', () => {
     expect(stale.targetModelId).toBeUndefined()
   })
 
+  it('does not emit an expired rate-limit probe (or its old 4011 message) on pool rows', async () => {
+    const pool = await docOf(deps({
+      members: async () => [
+        {
+          account: { id: A, accountName: 'A' },
+          credits: { total: 50, expiringSoon: 0 },
+          probe: {
+            outcome: 'rate-limited' as const,
+            atMs: Date.now() - 19 * 3600_000,
+            source: 'live-request' as const,
+            message: 'authentication: {"code":4011,"message":"access_rejected [U002]"}',
+          },
+        },
+      ],
+    }))
+    const row = pool.accounts.find(r => r.accountId === A)!
+    expect(row.excludedBy).toBeUndefined()
+    expect(row.probe).toBeUndefined()
+  })
+
   it('only claims check-in support when the panel supports it and a runner exists', async () => {
     expect((await docOf(deps())).checkinSupported).toBe(false)
     expect((await docOf(deps({ checkin: async () => [] }))).checkinSupported).toBe(true)

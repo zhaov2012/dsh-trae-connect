@@ -22,7 +22,7 @@ import type { TraeRawDiagnostic } from './raw-diagnostic.ts'
 import type { TraeWebQuarantine, TraeWebUnsupportedRegion } from './status-paths.ts'
 import { httpFailureOf } from './failure.ts'
 import { regionOfPanel, TraeUnsupportedRegionError, type TraePanel, type TraeRegion, type TraeServiceRegion } from './region.ts'
-import { effectiveMembersOf, outcomeOfVerdict, resolveTargetModel, rankPool, type TraePoolAccount, type TraePoolMember } from './account-pool.ts'
+import { effectiveMembersOf, exclusionOf, healPoolProbe, outcomeOfVerdict, resolveTargetModel, rankPool, type TraePoolAccount, type TraePoolMember, type TraePoolProbe } from './account-pool.ts'
 import type { TraePoolCheckinRow, TraePoolTestRow } from './account-pool-run.ts'
 import {
   regionOfTraeStatusUrl,
@@ -42,6 +42,7 @@ import {
   TRAE_USAGE_PATH,
   TRAE_WEB_LOGIN_PATH,
   fastDetailOf,
+  poolModelIdOf,
   transferActionOf,
 } from './status-paths.ts'
 import { mergeTransferRecords, parseTransferFile, previewTransferFile, traeTransferRecordOf } from './transfer.ts'
@@ -251,7 +252,7 @@ export interface TraePoolDeps {
   /** Run the model-availability batch and persist its measurements. */
   test?(panel: TraePanel, modelId: string, onRow?: (row: TraePoolTestRow) => void): Promise<readonly TraePoolTestRow[]>
   /** Probe ONE account against the target model (the row's own test button). */
-  testOne?(panel: TraePanel, accountId: string): Promise<TraePoolTestRow | undefined>
+  testOne?(panel: TraePanel, accountId: string, modelId?: string): Promise<TraePoolTestRow | undefined>
   /** Forget an account's measurement — used when the user removes it from the pool. */
   removeOne?(panel: TraePanel, accountId: string): Promise<boolean>
   /** The panel's catalog, the source of the free-model default and the stale check. */
@@ -1134,7 +1135,16 @@ export async function traeWebPool(
   }
   const accounts: TraeWebPoolAccount[] = rows.map(row => {
     const entry = byId.get(row.account.id)
-    const measured = entry?.probe
+    // Project only a LIVE measurement: healing rewrites old 4011 records, and a
+    // transient failure whose cooldown has already elapsed is dropped entirely
+    // rather than re-printing 「被限流」 and yesterday's raw error body forever.
+    const healed = entry?.probe === undefined ? undefined : healPoolProbe(entry.probe as TraePoolProbe, nowMs)
+    const measured = healed !== undefined
+      && healed.outcome !== 'ok'
+      && healed.retryAtMs === undefined
+      && exclusionOf(healed, nowMs) === undefined
+      ? undefined
+      : healed
     const credits = entry?.credits
     const checkin = checkinState[row.account.id]
     const excludedBy = excludedById.get(row.account.id)
@@ -1243,7 +1253,7 @@ export async function traeWebPool(
     // this Host hides the switch instead of writing a field the schema drops.
     ...preferences.perAccountCheckinDevice === undefined ? {} : { perAccountCheckinDevice: preferences.perAccountCheckinDevice === true },
     ...target.staleModelId === undefined ? {} : { staleTargetModelId: target.staleModelId },
-    ...preferences.memberAccountIds === undefined ? {} : { memberAccountIds: savedMemberIds },
+    memberAccountIds: savedMemberIds,
     effectiveMemberAccountIds,
     ...Object.keys(memberNames).length === 0 ? {} : { memberNames },
     accounts,
@@ -1782,34 +1792,32 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
           }
           return
         }
-        // `test`: one model for the whole batch, resolved by the Host from the
-        // panel's saved preference — never from the request, so a caller cannot
-        // spend the pool's credits on a model the user did not choose.
-        const targetModelId = pool.preferences(panel).targetModelId
+        // `test`: one model for the whole batch. An explicit `modelId` query
+        // parameter (sent by the card from the model selector) wins so a choice
+        // the user just made — or a non-persisted test — is honoured immediately;
+        // otherwise fall back to the saved preference, validated against the
+        // catalog. Both single and batch tests receive the RESOLVED id, never `''`.
+        const overrideModelId = poolModelIdOf(url)
+        const targetModelId = overrideModelId ?? pool.preferences(panel).targetModelId
         if (pool.test === undefined) {
           return json(res, 409, { action, reason: 'test-unsupported', error: 'the pool cannot test this panel' })
         }
         const single = accountId === undefined ? undefined : pool.testOne
-        let modelId = ''
-        if (single !== undefined && accountId !== undefined) {
-          // The row's own test button names ONE account; it uses the same target
-          // model the batch would, so the two answers stay comparable.
-          const catalog = pool.catalog?.(panel) ?? []
-          const resolved = resolveTargetModel(catalog, targetModelId)
-          if (resolved.modelId === undefined) {
-            return json(res, 409, {
-              action,
-              reason: resolved.source === 'stale' ? 'stale-target' : 'no-target-model',
-              error: resolved.source === 'stale'
-                ? 'the saved test model is no longer offered by this panel'
-                : 'no free model is available to test against',
-            })
-          }
-          modelId = resolved.modelId
+        const catalog = pool.catalog?.(panel) ?? []
+        const resolved = resolveTargetModel(catalog, targetModelId)
+        if (resolved.modelId === undefined) {
+          return json(res, 409, {
+            action,
+            reason: resolved.source === 'stale' ? 'stale-target' : 'no-target-model',
+            error: resolved.source === 'stale'
+              ? 'the saved test model is no longer offered by this panel'
+              : 'no model is available to test against',
+          })
         }
+        const modelId = resolved.modelId
         if (single !== undefined && accountId !== undefined) {
           try {
-            const row = await single(panel, accountId)
+            const row = await single(panel, accountId, modelId)
             // `testOne` answers `undefined` for a MISSING TARGET MODEL — the
             // Host re-resolves the model against its own catalog (which a
             // discovery may have replaced since this route's check above) and
@@ -1823,7 +1831,7 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
               return json(res, 409, {
                 action,
                 reason: 'no-target-model',
-                error: 'no free model is available to test against',
+                error: 'no model is available to test against',
               })
             }
             return json(res, 200, { rows: [poolTestRowViewOf(row)] })
@@ -1834,7 +1842,7 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' })
         const writeLine = (value: unknown): void => { res.write(`${JSON.stringify(value)}\n`) }
         try {
-          const rows = await pool.test(panel, targetModelId ?? '', row => { writeLine({ row: poolTestRowViewOf(row) }) })
+          const rows = await pool.test(panel, modelId, row => { writeLine({ row: poolTestRowViewOf(row) }) })
           // The trailing summary line repeats what was already streamed: a client
           // that only reads the last line still gets the whole answer.
           writeLine({ rows: rows.map(row => poolTestRowViewOf(row)) })

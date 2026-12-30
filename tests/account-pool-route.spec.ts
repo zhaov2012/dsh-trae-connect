@@ -101,6 +101,7 @@ function deps(overrides: Partial<TraePoolDeps> = {}): TraePoolDeps {
     ],
     effectiveMemberAccountIds: async () => [A, B],
     checkinSupported: stored => stored === 'cn',
+    catalog: () => [{ id: 'free', name: 'Free', creditMultiplier: 0 }],
     ...overrides,
   } as TraePoolDeps
 }
@@ -309,6 +310,39 @@ describe('the per-account test route', () => {
     )
     expect(out.status()).toBe(500)
     expect(out.lines()[0]).toMatchObject({ error: 'probe exploded' })
+  })
+
+  it('passes a resolved model id to a batch test instead of an empty string', async () => {
+    let receivedModel: string | undefined
+    const handler = await route(deps({
+      catalog: () => [{ id: 'paid-lowest', name: 'Paid', creditMultiplier: 0.72 } as never],
+      test: async (_panel, modelId) => { receivedModel = modelId; return [] },
+    }))
+    const out = recorder()
+    await handler.handler(request(withTraePoolAction('cn', 'test')), out.res)
+    expect(out.status()).toBe(200)
+    expect(receivedModel).toBe('paid-lowest')
+  })
+
+  it('honours an explicit modelId query parameter on single and batch tests', async () => {
+    let batchModel: string | undefined
+    let singleArgs: unknown[] = []
+    const handler = await route(deps({
+      catalog: () => [
+        { id: 'free-model', name: 'Free', creditMultiplier: 0 } as never,
+        { id: 'chosen-model', name: 'Chosen', creditMultiplier: 0.5 } as never,
+      ],
+      test: async (_panel, modelId) => { batchModel = modelId; return [] },
+      testOne: async (...args) => { singleArgs = args; return { accountId: A, accountName: 'A', modelId: 'chosen-model', outcome: 'available', detail: 'ok' } },
+    }))
+    const singleOut = recorder()
+    await handler.handler(request(`${TRAE_POOL_PATH}?region=cn&action=test&accountId=${A}&modelId=chosen-model`), singleOut.res)
+    expect(singleOut.status()).toBe(200)
+    expect(singleArgs[2]).toBe('chosen-model')
+
+    const batchOut = recorder()
+    await handler.handler(request(`${withTraePoolAction('cn', 'test')}&modelId=chosen-model`), batchOut.res)
+    expect(batchModel).toBe('chosen-model')
   })
 
   it('answers 409 before probing when the catalog has no free model at all', async () => {

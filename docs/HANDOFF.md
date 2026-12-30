@@ -1,8 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前已发布版本 **4.20.3**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.5）。4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 四个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
-> **工作副本就停在 4.20.3 的 tag 上，工作树干净**（`git status` 无未提交改动）。本版四件事：删除确认气泡、签到那一列说真话、设置页的「切换账号」真能切、签到判定归到一份规则——清单见 §7.2.1。
+> 当前工作副本的版本号是 **4.21.0**（合并了上游 4.20.0–4.20.6，加上本 fork 的每日选号与 12-30 收尾的账号池修复）。**发版进行中：见 §5.5。**
+> 4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 四个 Release 各挂 1 个 `.tgz`，包内每个文件与各自的 tag 逐字节一致（见 §5.4）。
 > **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
@@ -30,10 +30,25 @@
 
 ## 1. 当前状态
 
-当前工作副本的版本号是 **4.20.3**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红），**已发布的版本也是 4.20.3**（commit `43d61d6` / tag `v4.20.3`，见 §5.5）。插件只服务**国内版（CN）**。
+当前工作副本的版本号是 **4.21.0**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。上一个已发布版本是 **4.20.3**（commit `43d61d6` / tag `v4.20.3`）。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。工作副本停在 4.20.3 的 tag 上，工作树干净。**
+发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。4.21.0 的发布清单见 §7.2.1（状态以 §5.5 为准）。**
 
+### 1.1 分发方式：本 fork 不再发 npm
+
+**决定。** 本 fork **不发布到 npm registry**。理由是事实而不是偏好：包名 `dsh-trae-connect` **从来没有在 registry 上存在过**（`npm view dsh-trae-connect versions` 返回 E404）——4.20.0 与 4.20.1 都只停在「本地 tag + GitHub Release」这一步。往 registry 上发一个没人用过的包名，换不来任何用户。
+
+**分发改为三条路径：**
+
+| 路径 | 做法 |
+| --- | --- |
+| GitHub Release 附件 | 每个版本在 GitHub Release 上挂 **1 个 `.tgz` 附件**，用户下载后本地安装 |
+| Git 仓库安装 | `dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect` |
+| 本机源码树（开发用） | desktop profile 用 `link:` 指向 B 副本（见 §6）；改了 `src/` 要重跑 `pnpm run build` 并重启 DSH |
+
+**对现有用户没有影响**：已经在用 4.20.0 / 4.20.1 的人不需要做任何操作；npm 那条安装路径从来不存在过，所以也没有迁移成本。
+
+**文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
 **4.20.2 只有分发方式变更**：除版本号 bump 外，`src/` 与 `tests/` 的功能代码一个字没动（见 §5.3、§7.2）。**4.20.3 才是本 fork 第一个有功能改动的版本**（四件事，见 §1.2）。
 
 ```text
@@ -54,23 +69,7 @@ DSH PiAiAdapter
 
 模型目录只读 `solo.trae.cn/api/remote/v1/models`；`solo.trae.cn/api/remote/v1/chat_sessions` 轮询路线已删除（拿不回结构化 `tool_calls`）。
 
-### 1.1 分发方式：本 fork 不再发 npm
-
-**决定。** 本 fork **不发布到 npm registry**。理由是事实而不是偏好：包名 `dsh-trae-connect` **从来没有在 registry 上存在过**（`npm view dsh-trae-connect versions` 返回 E404）——4.20.0 与 4.20.1 都只停在「本地 tag + GitHub Release」这一步。往 registry 上发一个没人用过的包名，换不来任何用户。
-
-**分发改为三条路径：**
-
-| 路径 | 做法 |
-| --- | --- |
-| GitHub Release 附件 | 每个版本在 GitHub Release 上挂 **1 个 `.tgz` 附件**，用户下载后本地安装 |
-| Git 仓库安装 | `dsh plugin --profile desktop add github:zhaov2012/dsh-trae-connect` |
-| 本机源码树（开发用） | desktop profile 用 `link:` 指向 B 副本（见 §6）；改了 `src/` 要重跑 `pnpm run build` 并重启 DSH |
-
-**对现有用户没有影响**：已经在用 4.20.0 / 4.20.1 的人不需要做任何操作；npm 那条安装路径从来不存在过，所以也没有迁移成本。
-
-**文档已同步**：`AGENTS.md` 第四节改成三条不能忘（不发 npm、核验一律 `--skip-npm`、打包前手动跑一次 `pnpm run verify:privacy`——`npm pack` 只触发 `prepack`，`prepublishOnly` 不会自动跑）；`RELEASING.md` 的九步已改写成**八步**（④ 提交+打 tag+推送 → ⑤ 打 `.tgz` → ⑥ 建 Release 并挂 `.tgz` → ⑦ 验证附件 → ⑧ `verify-release --skip-npm`），npm publish / 2FA / registry 校验三段已删；双语 README 的安装章节与顶部徽章改成「GitHub Release 附件 / Git 仓库 / 本机 `link:`」三条装法。
-
-### 1.2 4.20.3 做了什么（本版已发布）
+### 1.2 4.20.3 做了什么（上一个版本）
 
 这一版做了**四件事**：① 账号池的「删除」改成先问一句；② 签到那一列不再说假话；③ 设置页的「切换账号」真的能切；④ 签到判定归到一份规则。
 
@@ -154,6 +153,17 @@ DSH PiAiAdapter
 
 **发版状态（2026-12-28，已落地）。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 定稿为 `## 4.20.3 (2026-12-28)` 段，README 双语没动（本次没有安装方式变化）。**已发布**：commit `43d61d6`、tag `v4.20.3`、Release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.3 、附件 `dsh-trae-connect-4.20.3.tgz`（1,095,006 B）——**逐条以 §5.4 / §5.5 为准**，本段只作索引。界面上还看不到：`lib/` 已重建（见上），但**宿主启动时 import 客户端 bundle**，要**重启 DSH** 才生效（见 §6 的注意事项）。
 
+### 1.3 4.21.0 做了什么（本版）
+
+一个提交把上游 4.20.0–4.20.6 与本 fork 的改动一起带进来（**对外说明见 `docs/RELEASE_NOTES_v4.21.0.md`，逐条见 `CHANGELOG.md` 的 4.21.0 段**）：
+
+- **CN 主对话迁到官方加密的 `agent-v5/generate`**（上游 4.20.6）：端点不存在或模型不提供时回退 agent-v3 / legacy；`ToolSearch` / `DeferExecuteTool` 续轮改用服务端 `history` 的 `conversation_id` / `agent_run_id`；请求头从零构建不重复；严格丢弃未声明或不完整的工具调用；取消即中止上游 reader，4026 重发前清空旧上下文；4011 `access_rejected` 按可恢复限流 `rate-limited` 落盘并由 `healPoolProbe` 纠正历史误判；CN 4.20.1 的 agent 图片上传、16 项 `available_tool_list`、UID 融合账号归一化、v2 墓碑迁移；DSH 0.4.0-rc.1 peer 范围与 pi-ai 1.12.0 类型对齐。仍只服务国内版 CN 与网页登录（上游企业版/国际版并集在 CN 面板不启用）。
+- **账号池「自动选择」= 每天选一次剩余积分最多的账号，当天固定**（本 fork，原计划 4.20.4）：`src/pool-daily.ts` 的 `poolDayKeyOf`（UTC+8 日界）+ 池存储 `daily` 字段（`version` 仍为 1）。候选里选 `credits.total`（可花的 General 桶）最大者并固定；跨天、被排除（冷却/失效/套餐门）或不再是成员时才重选；failover 只临时换号不改写当天选择；冷缓存只在需要重选时并发补余额（15s 上限）；手动选号会关掉「自动选择」。
+- **账号测试用当下选的模型**（12-30 收尾）：单条与批量测试请求都带 `modelId` 查询参数（`withTraePoolModel`），路由先取显式参数再回落偏好并用 `resolveTargetModel` 校验；目录里没有免费模型时回退到 `creditMultiplier` 最低的模型（来源 `lowest-cost`）并显示「会消耗积分」的提示，只有目录为空才是 `none`。
+- **幽灵行只移出名单，不删账号**（12-30 收尾）：确认只把该 id 从 `regions.<panel>.pool.memberAccountIds` 扣掉并读回校验，不调用 `/delete`、不登出、不删凭据；UID 融合前的旧别名不再渲染成幽灵行。
+- **过期 4011 限流记录不再挂在行上**：`traeWebPool` 投影每行先用 `healPoolProbe` 纠正，再隐藏冷却已过的瞬时失败；`ProbeResult` 抑制含 `4011` / `access_rejected` 的原始 detail。
+- **其他**：账号行积分可看积分包明细（上游 PR #140）；**缓存用量回填**（默认关闭，SSE 计数为 0 时查计费接口，最多 2 次尝试 / 1.5s 预算，严格校验后回填 `prompt_tokens_details.cached_tokens`，仅国内个人账号）；`streamIdleTimeoutMs` / `retryPolicy` 配置；多账号签到读取失败显示内联原因；`THIRD_PARTY_NOTICES.md` 补声明。
+
 ## 2. 4.20.1 做了三件事（本版）
 
 ### 2.1 卡片顶部的供应商页签行整行撤掉，供应商开关搬进「能力」栏
@@ -231,14 +241,12 @@ DSH PiAiAdapter
 在 B 副本上实际跑过：
 
 ```text
-pnpm run check          → exit 0（typecheck + test + build 三步串起来跑）
-pnpm test               → exit 0，Test Files 132 passed (132)，Tests 1690 passed (1690)
-pnpm run build          → exit 0
+pnpm run typecheck      → exit 0（server 与 client 两份 tsconfig）
+pnpm test               → exit 0，Test Files 147 passed (147)，Tests 1948 passed (1948)
 pnpm run verify:privacy → exit 0，privacy verification passed (17 checks, no skips)，OCR 行 OK
-npm pack --dry-run      → exit 0，dsh-trae-connect@4.20.2，18 个文件
 ```
 
-**4.20.2 没有代码改动**（只有分发方式变更），上面这组数字对 4.20.2 仍然适用；本版没有新的测试口径。
+**4.21.0 这一轮实测就是上表**（`pnpm test` 在 2026-12-30 全量重跑：147 文件 / 1948 例；`verify:privacy` 同日重跑：17 项无 skip）。**本版不在 DSH 运行中的 B 副本工作区重建 `lib/`**（宿主以 `link:` 挂源码树）：`.tgz` 的 `lib/` 由 §7.2.1 ⑤ 在隔离的 LF 干净树里重建（数字见 §5.5）。
 
 - `verify:privacy` 的 **OCR 那一行必须是 OK**，出现 SKIP 说明后端没起来，在 `DSH_STRICT_PRIVACY=1` 或 `npm publish` 流程里会被判失败。
 - **CI 不能替代本地门禁**：CI 跑 ubuntu 与 windows 两条线，Windows 的路径分隔符与文件系统行为都栽过；而图片只能靠 OCR 校验（会漏全角、插空格、低对比度），**新增或替换 `docs/assets/` 下的图必须自己打开看一眼实际像素**。
@@ -364,11 +372,14 @@ cd <src> && pnpm run build && npm pack --pack-destination <out>        # 只触�
 v4.20.0  下载包 == 本地包 sha256 一致；14/14 随包文件 == tag blob；4/4 lib/ == 同源重建
 v4.20.1  同上
 v4.20.2  同上（每个包 18 个文件）
+v4.21.0  见 §5.5（回填后写入）
 ```
 
 - `node scripts/verify-release.mjs --skip-npm` → exit 0（tag 存在、tag 的 package.json 是 4.20.2、工作树干净）。**注意**：`--skip-npm` 会跳过脚本第 4/5 节（从 registry 下载 tarball 逐文件比对、lib/ 重建比对）——那两节是 registry 取包逻辑，本 fork 只能用上面手工做法补。
 - GitHub 不允许同名资产覆盖，替换资产的动作是 **先 DELETE 旧资产、再上传新文件**（`DELETE /repos/{owner}/{repo}/releases/assets/{id}` → 204，再 POST 到 `upload_url` → 201）。
 - **构建时不要在 B 副本的工作区里跑**：`DSH NEXT` 进程正在跑，插件是以 `link:` 挂源码树的，在工作区重建 `lib/` 会让宿主重新 import 客户端 bundle（2026-10-24 曾连崩三次渲染进程）。上面的做法把构建放在隔离副本里做，正是为了避开这件事。**口径与 §1.2.2 / §6 一致**：本轮（2026-12-28 22:5x）**已经在工作区重建过 `lib/`**（`pnpm run build` exit 0，当时宿主仍在跑，**未观察到渲染进程崩溃**），所以工作区里那四个产物现在**就是当前源码编译出来的**；但**界面仍是旧的**——宿主启动时 import 客户端 bundle，**要重启 DSH 才生效**。本版 `.tgz` 里的 `lib/` 仍由**干净树**重新构建（§7.2.1 ⑤），不沿用工作区这份。
+
+### 5.5 4.21.0（发布进行中，数据待回填）
 
 ## 6. DSH Desktop 接入状态
 
@@ -387,7 +398,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 - 插件是 `link:` 挂源码树的，**改了 `lib/` 相关的源码必须重新 `pnpm run build`**，否则界面上跑的还是旧产物。4.20.1 改了卡片 UI（撤掉页签行、开关搬进「能力」栏），不重新 build + 重启就看不到新界面。
 - 改完 plugin 需要**重启 DSH Desktop** 才能看到新的设置卡片。
-- **当前这台机器上 `DSH NEXT` 进程正在跑**（8 个进程）。**2026-12-28 22:5x 在宿主仍在跑的情况下在工作区重建了 `lib/`**（`pnpm run build` exit 0，四个产物齐全）：**没有观察到渲染进程崩溃**（2026-10-24 那次三连崩的教训在 §6 里），但**界面仍是旧的**——宿主启动时 import 客户端 bundle，`lib/` 变了要**重启 DSH** 才生效。要在界面上看到 4.20.3（含本轮的「切换账号」修复与新的池头选择器），需维护者重启 DSH。
+- **当前这台机器上 `DSH NEXT` 进程正在跑**。4.21.0 这一轮**没有**在工作区重建 `lib/`（避免宿主重新 import 客户端 bundle）；`.tgz` 的 `lib/` 在隔离的 LF 干净树里构建。要让本机桌面看到 4.21.0 的界面，需先在工作区 `pnpm run build` 一次再重启 DSH Desktop。
 - **本机还有第二个 Trae 插件会签同一个账号**：`dsh-connect-trae-models`（第三方插件，装在 `~/.dsh/profiles/desktop/node_modules/dsh-connect-trae-models/`）也有自己的自动签到调度，它的账号池里**包含与本插件同一个上游账号**。两个插件各签各的调度，后跑的那个必然看到「今日已签到 / 设备名额已被占用」——**这不是本插件的 bug**。本轮已在 `~/.dsh/profiles/desktop/cordis.patch.yml` 里把它的 `automation.enabled` 改成 `false`（该字段只管它的**自动**签到调度，手动触发入口不受影响）。要恢复它，把那两行改回 `true`。
 
 ## 7. 下一步
@@ -418,22 +429,22 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 > **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`（`node scripts/verify-release.mjs --skip-npm`）。本机 `npm whoami` 是 E401（未登录），对本流程无影响。
 
-### 7.2.1 4.20.3 的发布清单（下一步，未执行）
+### 7.2.1 4.21.0 的发布清单（进行中）
 
-四件事进同一个版本：**① 删除确认气泡**（§1.2.1）、**② 签到那一列说真话**（§1.2.2）、**③ 设置页的「切换账号」真能切**（§1.2.3）、**④ 签到判定归到一份规则**（§1.2.4）。《RELEASING.md》的八步在这里对应下面这串。**当前状态：①的前半段已做，④之后全部未做。**
+内容：合并上游 4.20.0–4.20.6（`agent-v5/generate`、4011 修复等）+ 本 fork 每日选号 + 12-30 收尾的账号池测试/幽灵行修复，共一个提交（`CHANGELOG.md`、`docs/RELEASE_NOTES_v4.21.0.md`、`docs/HANDOFF.md` 与 12 个源/测试文件）。《RELEASING.md》的八步在这里对应下面这串。
 
-- ⬜ **一次独立审查**（AGENTS.md 第二节第 2 条硬要求）：发版前要有一次独立审查确认本次 diff 里没有私货，且 `npm pack --dry-run` 的清单里没有 `tests/`、`scripts/verify-release.mjs`（`scripts/verify-windows.mjs` 是有意随包的）。**本轮两件事各自做过对抗式审查**（删除气泡揪出三个真问题、签到两个 spec 先红后绿），**但整份 diff 的私货审查还没做**。
-- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm test` **137 文件 / 1757 例**全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行必须是 OK）；`pnpm run build` exit 0，四个产物齐全，**这次是在工作区里重建的 `lib/`**（口径见 §1.2.2 末尾与 §6：工作区那份现在就是当前源码编译出来的，但**不是**本版要发出去的那份——`.tgz` 的 `lib/` 由 ⑤ 在干净树里重建）。**打 tag 之前要在发版提交上再跑一遍这一串。**
-- ✅ **② 改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一起改成 **4.20.3**（`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。
-- ✅ **③ CHANGELOG 定稿日期**：`CHANGELOG.md` 与 `docs/RELEASE_NOTES_v4.20.3.md` 两处都已定稿为 **2026-12-28**（实际发布日），与 `## 4.20.3 (2026-12-28)` 一致；日期在**打 tag 之前**就写好，tag 指向的那个提交已经带着它。
-- ⬜ **④ 一次提交 + 打 tag + 推送**：版本号 + CHANGELOG + HANDOFF 合并进**同一个提交**，tag 指向该提交；`git push origin main` 与 `git push origin v4.20.3`——只推 `origin`（`upstream` 是只读的，push 会被拒）。**tag 一旦推送就不得移动。**
-- ⬜ **⑤ 打 `.tgz` 附件**：从 **LF 干净树**（`git -c core.autocrlf=false archive --format=zip -o <src>.zip v<v>` 展开）里 `pnpm run build` + `npm pack`，产出 `dsh-trae-connect-4.20.3.tgz`（18 个文件：无 `tests/`、`scripts/verify-windows.mjs` 有意随包）。**打包前手动跑一次 `pnpm run verify:privacy` 并确认全绿**——`npm pack` 只触发 `prepack` 构建，`prepublishOnly` 不会自动跑（AGENTS.md 第四节第 3 条）。做法与字节一致性的核验见 §5.4。
-- ⬜ **⑥ 建 GitHub Release `v4.20.3`**：tag 先推、Release 后建；正文用 `CHANGELOG.md` 的 4.20.3 段，draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**。本机**没有 `gh` CLI**，走 GitHub API。
-- ⬜ **⑦ 验证附件**：下载线上那个 `.tgz`，与本地包比 sha256；再把包内随包文件与 `git cat-file blob v4.20.3:<path>` 逐字节比、`lib/` 与同源重建逐字节比。
+- ⬜ **一次独立审查**（AGENTS.md 第二节第 2 条硬要求）：确认本次 diff 里没有私货、`package.json` 的 `files` 白名单不含 `tests/` 与 `scripts/verify-release.mjs`（`scripts/verify-windows.mjs` 有意随包）。**本轮已委派只读审查 subagent**：结果待记录（PASS / 问题清单）。
+- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm test` **147 文件 / 1948 例**全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行 OK）；`LICENSE` / `package.json` 两处署名逐字照抄，本版无归属变化。**本版未在 B 副本工作区重建 `lib/`**。
+- ✅ **② 改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 都是 **4.21.0**。
+- ✅ **③ CHANGELOG 定稿日期**：`CHANGELOG.md` 的 `## 4.21.0 (2026-12-30)` 与 `docs/RELEASE_NOTES_v4.21.0.md` 的 2026-12-30 一致（实际发布日）。
+- ⬜ **④ 一次提交 + 打 tag + 推送**：文档 + 源码 + 测试合并进**同一个提交**，annotated tag `v4.21.0` 指向该提交；`git push origin main` 与 `git push origin v4.21.0`——只推 `origin`（`upstream` 只读）。**tag 一旦推送就不得移动。**
+- ⬜ **⑤ 打 `.tgz` 附件**：从 **LF 干净树**（`git -c core.autocrlf=false archive --format=zip -o <src>.zip v4.21.0` 展开、`cmd /c mklink /J <src>\node_modules "<repo>\node_modules"`）里 `pnpm run build` + `npm pack --pack-destination <out>`，产出 `dsh-trae-connect-4.21.0.tgz`（18 个文件：无 `tests/`、`scripts/verify-release.mjs` 不随包、`scripts/verify-windows.mjs` 有意随包）。**打包前手动 `pnpm run verify:privacy` 全绿**。做法见 §5.4。
+- ⬜ **⑥ 建 GitHub Release `v4.21.0`**：tag 先推、Release 后建；正文用 `docs/RELEASE_NOTES_v4.21.0.md`，draft / prerelease 都不勾，**附件挂 1 个 `.tgz`**。本机没有 `gh` CLI，走 GitHub API（凭据从本机 credential store 读取，不打印、不落盘）。
+- ⬜ **⑦ 验证附件**：下载线上那个 `.tgz`，与本地包比 sha256；包内 14 个非 `lib/` 文件与 `git cat-file blob v4.21.0:<path>` 逐字节比、4 个 `lib/` 与同源重建逐字节比。
 - ⬜ **⑧ 发布核验**：`node scripts/verify-release.mjs --skip-npm`。
-- ⬜ **⑨ 验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。
+- ⬜ **⑨ 验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3）。⏳ 待维护者配合重启 DSH。
 
-> **本 fork 不发 npm**（见 §1.1）：`npm publish` 这一步在本流程里**没有对应项**，分发物是 Release 上的 `.tgz`，不进 registry；发布核验一律带 `--skip-npm`。
+> **本 fork 不发 npm**（见 §1.1）：`npm publish` 在本流程里没有对应项，分发物是 Release 上的 `.tgz`；发布核验一律带 `--skip-npm`。
 
 ### 7.3 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
 
@@ -464,7 +475,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
 - `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
-- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）、`docs/RELEASE_NOTES_v4.20.3.md`（4.20.3 的对外发布说明，待发）
+- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）、`docs/RELEASE_NOTES_v4.20.3.md`（4.20.3 的对外发布说明）、`docs/RELEASE_NOTES_v4.21.0.md`（4.21.0 的对外发布说明）
 - `docs/HANDOFF.md`（本文件；§5.4 记了「附件与 tag 逐字节一致」的做法与核验）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`

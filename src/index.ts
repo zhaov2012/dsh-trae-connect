@@ -2240,8 +2240,8 @@ export function apply(ctx: Context, config: Config): void {
         await writeTraePoolProbes(poolKeyOfPanel(stored), probeUpdatesOf(rows))
         return rows
       },
-      testOne: async (stored, accountId) => {
-        const model = resolveTargetModel(poolCatalogOf(stored), poolPreferencesOf(stored).targetModelId)
+      testOne: async (stored, accountId, modelId) => {
+        const model = resolveTargetModel(poolCatalogOf(stored), modelId ?? poolPreferencesOf(stored).targetModelId)
         if (model.modelId === undefined) return undefined
         const names = await poolMemberNamesOf(stored)
         const row = await testWith({ accountId, accountName: names[accountId] ?? '' }, model.modelId, probeInputTokensOf(stored))
@@ -2343,7 +2343,7 @@ export function apply(ctx: Context, config: Config): void {
       // fills, instead of paying one upstream read per account.
       cachedCheckinState: panel => cachedCheckinStateOf(panel),
       test: (panel, modelId, onRow) => poolDepsOf(panel).test?.(panel, modelId, onRow) ?? Promise.resolve([]),
-      testOne: (panel, accountId) => poolDepsOf(panel).testOne?.(panel, accountId) ?? Promise.resolve(undefined),
+      testOne: (panel, accountId, modelId) => poolDepsOf(panel).testOne?.(panel, accountId, modelId) ?? Promise.resolve(undefined),
       removeOne: (panel, accountId) => poolDepsOf(panel).removeOne?.(panel, accountId) ?? Promise.resolve(false),
     },
   }))
