@@ -1,8 +1,8 @@
 # dsh-trae-connect 开发交接
 
 > 本文件描述**当前工作副本**的真实状态。凡是写"已通过"的验证，都是本文件最后一次更新时在本副本上实际跑出来的数字。
-> 当前已发布版本 **4.21.0**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.5）。4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 / 4.21.0 五个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4、§5.5）。
-> **工作副本在工作树干净状态下停在 `f39f1c4`**（`109be62` 即 tag `v4.21.0` 的提交，`f39f1c4` 是 tag 之后唯一一个回填本文件的 docs 提交）。本版：合并上游 4.20.0–4.20.6（CN 主对话迁到 `agent-v5/generate`）+ 账号池每日选号 + 12-30 收尾的账号池测试/幽灵行修复——见 §1.3、§5.5。
+> 当前已发布版本 **4.21.1**：**已提交、已打 tag、已推 origin、GitHub Release 已建并挂了 `.tgz` 附件**（见 §5.6）。4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 / 4.21.0 / 4.21.1 六个 Release 现在**各挂 1 个 `.tgz`**，包内每个文件与各自的 tag 逐字节一致（见 §5.4–§5.6）。
+> **工作副本在工作树干净状态下停在 `38bbac3`**（`38bbac3` 即 tag `v4.21.1` 的提交；`9630480` / `6a67494` 是 4.21.1 的源码修复，`f39f1c4` 是 4.21.0 之后回填本文件的 docs 提交）。本版：对话框积分弹层直接切账号 + 账号列表秒开 + 空回复不再误判「不可用」——见 §1.4、§5.6。
 > **本 fork 不再发 npm**：包名 `dsh-trae-connect` 从未发布到 registry（`npm view dsh-trae-connect versions` 返回 404），分发方式改为 **GitHub Release 的 `.tgz` 附件 + 从 Git 仓库安装**（见 §1.1、§7.2）。
 
 ## 0. 仓库在哪（先看这条）
@@ -30,9 +30,9 @@
 
 ## 1. 当前状态
 
-当前工作副本的版本号是 **4.21.0**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。上一个已发布版本是 **4.20.3**（commit `43d61d6` / tag `v4.20.3`）。插件只服务**国内版（CN）**。
+当前工作副本的版本号是 **4.21.1**（`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 一致，`tests/version.spec.ts` 把两者钉在一起，只改一个会红）。上一个已发布版本是 **4.21.0**（commit `109be62` / tag `v4.21.0`）。插件只服务**国内版（CN）**。
 
-发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 / 4.21.0 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。4.21.0 的发布清单已全部执行（见 §7.2.1），数据见 §5.5。**
+发布状态一句话：**4.20.0 / 4.20.1 / 4.20.2 / 4.20.3 / 4.21.0 / 4.21.1 都已 tag、已推 origin、GitHub Release 已建，每个 Release 挂 1 个 `.tgz` 附件；本 fork 不发 npm（见 §1.1）。4.21.1 的发布清单已全部执行（见 §7.2.2），数据见 §5.6。**
 
 ### 1.1 分发方式：本 fork 不再发 npm
 
@@ -153,7 +153,7 @@ DSH PiAiAdapter
 
 **发版状态（2026-12-28，已落地）。** 版本号已 bump 到 **4.20.3**（`package.json` + `src/version.ts` 一起改，`tests/version.spec.ts` 会盯着），CHANGELOG 定稿为 `## 4.20.3 (2026-12-28)` 段，README 双语没动（本次没有安装方式变化）。**已发布**：commit `43d61d6`、tag `v4.20.3`、Release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.20.3 、附件 `dsh-trae-connect-4.20.3.tgz`（1,095,006 B）——**逐条以 §5.4 / §5.5 为准**，本段只作索引。界面上还看不到：`lib/` 已重建（见上），但**宿主启动时 import 客户端 bundle**，要**重启 DSH** 才生效（见 §6 的注意事项）。
 
-### 1.3 4.21.0 做了什么（本版，已发布）
+### 1.3 4.21.0 做了什么（上一版，已发布）
 
 一个提交把上游 4.20.0–4.20.6 与本 fork 的改动一起带进来（**对外说明见 `docs/RELEASE_NOTES_v4.21.0.md`，逐条见 `CHANGELOG.md` 的 4.21.0 段**）：
 
@@ -163,6 +163,15 @@ DSH PiAiAdapter
 - **幽灵行只移出名单，不删账号**（12-30 收尾）：确认只把该 id 从 `regions.<panel>.pool.memberAccountIds` 扣掉并读回校验，不调用 `/delete`、不登出、不删凭据；UID 融合前的旧别名不再渲染成幽灵行。
 - **过期 4011 限流记录不再挂在行上**：`traeWebPool` 投影每行先用 `healPoolProbe` 纠正，再隐藏冷却已过的瞬时失败；`ProbeResult` 抑制含 `4011` / `access_rejected` 的原始 detail。
 - **其他**：账号行积分可看积分包明细（上游 PR #140）；**缓存用量回填**（默认关闭，SSE 计数为 0 时查计费接口，最多 2 次尝试 / 1.5s 预算，严格校验后回填 `prompt_tokens_details.cached_tokens`，仅国内个人账号）；`streamIdleTimeoutMs` / `retryPolicy` 配置；多账号签到读取失败显示内联原因；`THIRD_PARTY_NOTICES.md` 补声明。
+
+### 1.4 4.21.1 做了什么（本版，已发布）
+
+对外说明见 `docs/RELEASE_NOTES_v4.21.1.md`，逐条见 `CHANGELOG.md` 的 4.21.1 段。发版提交 `38bbac3` 之前，树里已有两个源码修复提交（`9630480`、`6a67494`）。
+
+- **对话框积分弹层可直接切账号**（本版主要功能）：`src/client/ComposerPoints.tsx` 的账号行不再在池自动选号时降级成纯文本，**始终**渲染 `<button className="dsm-trae-composer-panel-switch">`；`switchTo` 复用 `src/client/account-switch.ts` 的 `planAccountSwitch` / `applyAccountSwitch`——先写 `regions` 关掉 `pool.autoSelect` 并读回校验，再写 `accounts` 绑定目标账号并读回校验；`regions` 写入被拒时只显示错误行、不继续写绑定。新增 `pinnedNote` 状态与 `row.poolSwitchPinnedNotice` 文案；`composer.poolPicks` 中英文案改为「点上面任意其他账号即可切换」。用例在 `tests/composer-points.spec.tsx`（池 autoSelect 开时点其他账号 → `holder.writes` 依次 `['regions','accounts']`；`regions` 写入被拒 → 只写一次并报错）。
+- **账号列表秒开**：`src/auth.ts` 新增 `cleanOrphanTombstoneLock` / `cleanDeadTakeoverClaims`，自愈被死进程占用的墓碑锁与残留 `.lock.takeover-*` 认领文件——只清「当前锁记录对应的、>60 秒、且 `kill(pid, 0)` 返回 `ESRCH`」的那一份，删前二次确认内容未变；锁等待上限收紧到 600ms，`mirrorInflight` 合并并发重入。实测真实 `~/.dsh` 下 `TraeCredentialStore.accounts()` 首次 14ms / 二次 4ms / 三次并发共 5ms。卡片侧另加 in-flight 合并与 `accountStatesOf` 批量预填，不再为同一账号发第二次状态请求。
+- **号池与通道修复**：空回复轮次（`task_completion=false, finish_reason=unknown`）记 `failed`（约 2 分钟冷却）而非 `unavailable`（30 分钟），`healPoolProbe` 纠正存量误判；`src/agent-v3.ts` 过滤带非空 `parent_agent_run_id` 的子代理帧；`agent-v5` 子代理串帧与 `V5_MIXED_TOOL_CALL` 修复、403 + `4011 U002` 回退 agent-v3；agent-v3 的 `user_input` 超 220 KB 安全预算时 `query` / `user_input` 只放尾部预览、完整 prompt 走 `variables`。
+- **去掉「启用国内版模型」开关**：`row.regionEnableLabel`、`row.regionOffNotice`、`.dsm-trae-region-pref`、`toggleRegion` 全删；模型列表保存固定写 `enabled: true`；Host 侧 `regionEnabled` opt-out 语义保留不动。
 
 ## 2. 4.20.1 做了三件事（本版）
 
@@ -242,11 +251,11 @@ DSH PiAiAdapter
 
 ```text
 pnpm run typecheck      → exit 0（server 与 client 两份 tsconfig）
-pnpm test               → exit 0，Test Files 147 passed (147)，Tests 1948 passed (1948)
+pnpm exec vitest run    → exit 0，Test Files 148 passed (148)，Tests 1962 passed (1962)
 pnpm run verify:privacy → exit 0，privacy verification passed (17 checks, no skips)，OCR 行 OK
 ```
 
-**4.21.0 这一轮实测就是上表**（`pnpm test` 在 2026-12-30 全量重跑：147 文件 / 1948 例；`verify:privacy` 同日重跑：17 项无 skip）。**本版不在 DSH 运行中的 B 副本工作区重建 `lib/`**（宿主以 `link:` 挂源码树）：`.tgz` 的 `lib/` 由 §7.2.1 ⑤ 在隔离的 LF 干净树里重建。隔离树 `pnpm run build` exit 0（4 个产物：cli.js 138,671 B、client.js 662,692 B、index.d.ts 267,390 B、index.js 794,244 B）；打包前在隔离树跑 `verify:privacy` 17 checks 无 skip；`npm pack` 产出 18 个文件（数字见 §5.5）。
+**4.21.1 这一轮实测就是上表**（2026-12-31 全量重跑：148 文件 / 1962 例；`verify:privacy` 同日重跑 17 项无 skip）。4.21.0 那一轮是 147 文件 / 1948 例。**本版不在 DSH 运行中的 B 副本工作区重建 `lib/`**（宿主以 `link:` 挂源码树）：`.tgz` 的 `lib/` 由 §7.2.2 ⑤ 在隔离 worktree（`D:\Cache\Temp\dsh\rel4211\src`，`git worktree add --detach v4.21.1`）里重建，`npm pack` 产出 18 个文件（数字见 §5.6）。
 
 - `verify:privacy` 的 **OCR 那一行必须是 OK**，出现 SKIP 说明后端没起来，在 `DSH_STRICT_PRIVACY=1` 或 `npm publish` 流程里会被判失败。
 - **CI 不能替代本地门禁**：CI 跑 ubuntu 与 windows 两条线，Windows 的路径分隔符与文件系统行为都栽过；而图片只能靠 OCR 校验（会漏全角、插空格、低对比度），**新增或替换 `docs/assets/` 下的图必须自己打开看一眼实际像素**。
@@ -399,6 +408,25 @@ asset   id 969700777，dsh-trae-connect-4.21.0.tgz，1,159,894 B，state uploade
 - **独立审查**：发版前委派只读 subagent 审 `v4.20.3..HEAD` + 工作区 diff：PASS——凭据/token/cookie 0 命中、真实邮箱与用户目录 0 命中、数字账号 id 0 命中；`package.json` `files` 白名单不含 `tests/` 与 `scripts/verify-release.mjs`；`scripts/verify-windows.mjs` 有意随包。`src/agent-v3.ts:46` 与 `src/agent-v5.ts:45` 的公开协议默认 base key、`x-app-id` 以及测试夹具假值标记为可接受。
 - **构建隔离**：`.tgz` 在 `D:\Cache\Temp\dsh\rel421`（`git -c core.autocrlf=false archive v4.21.0` 展开、`node_modules` junction）里构建与打包；**没有**在 DSH 运行中的 B 副本工作区重建 `lib/`。
 
+### 5.6 4.21.1：已提交、已 tag、已推 origin、Release 已建（挂 1 个 `.tgz`；npm 未发）
+
+4.21.1 的发版提交在 §4 的数字实测通过之后落地（提交前只 `git add` 了 7 个文件）：
+
+```text
+branch  main
+commit  38bbac3  chore: 版本升级至 4.21.1
+diff    7 files changed, 182 insertions(+), 71 deletions(-)
+tag     v4.21.1（annotated）→ commit 38bbac36，已推送
+release https://github.com/zhaov2012/dsh-trae-connect/releases/tag/v4.21.1（非 draft、非 prerelease，1 个 .tgz 附件，release id 504932988）
+asset   id 976065737，dsh-trae-connect-4.21.1.tgz，1,168,133 B，state uploaded
+```
+
+- **附件的 sha256**：`94e2ea933e4404ce0f5baf1d3760d110ce73a217b7d37f041393276784cdee5a`（本地包与从 Release 下载回来的线上包**一致**）。
+- **包内 18 个文件**：`lib/` 4 个、3 张产品图、2 个图标、`scripts/verify-windows.mjs`、`screenshots.json`、`cordis.patch.yml`、`package.json`、`README.md`、`README.en.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`LICENSE`。**没有 `tests/`、没有 `scripts/verify-release.mjs`**。
+- **逐字节核验**：14 个非 `lib/` 文件与 `git rev-parse v4.21.1:<path>` 一致（0 差异）；4 个 `lib/` 与隔离树同源重建一致（0 差异）。**Windows 上必须用带 `--path` 的 `git hash-object` 让文本过滤器生效**：`core.autocrlf=true` 时工作树是 CRLF、tag blob 是 LF，直接用 `--no-filters` 比会得到 9 处假报警（本轮已踩到并排除）。
+- **`node scripts/verify-release.mjs --skip-npm`**：exit 0（`tag 的 package.json 是 4.21.1`、`工作树干净` 两项一致）。
+- **构建隔离**：`.tgz` 在 `D:\Cache\Temp\dsh\rel4211\src`（`git worktree add --detach v4.21.1`）里 `pnpm install --frozen-lockfile` + `npm pack`；**没有**在 DSH 运行中的 B 副本工作区重建 `lib/`。临时 worktree 已删除并 `git worktree prune`。
+
 ## 6. DSH Desktop 接入状态
 
 **尚未完成真实 DSH Desktop 端到端安装验证**（这是当前最大的未验证项）。
@@ -464,6 +492,20 @@ dsh plugin --profile desktop add <仓库绝对路径>
 
 > **本 fork 不发 npm**（见 §1.1）：`npm publish` 在本流程里没有对应项，分发物是 Release 上的 `.tgz`；发布核验一律带 `--skip-npm`。
 
+### 7.2.2 4.21.1 的发布清单（已完成：走 GitHub Release 附件，不发 npm）
+
+内容：对话框积分弹层直接切账号（`src/client/ComposerPoints.tsx`、`src/client/locales.ts`、`tests/composer-points.spec.tsx`）+ 4.21.0 之后两个源码修复提交（`9630480` 账号池秒开与墓碑锁自愈、去掉国内版开关、agent-v5/v3 通道与长上下文修复；`6a67494` 空回复不再误判不可用、过滤 v3 子代理内部事件）。《RELEASING.md》的八步对应下面这串（**全部已执行，只有 ⑨ 待维护者配合重启 DSH**）。
+
+- ✅ **① 确认代码 / 测试 / 版权**：`pnpm run typecheck` exit 0；`pnpm exec vitest run` **148 文件 / 1962 例**全过；`pnpm run verify:privacy` 17 checks 全 OK、无 skip（OCR 行 OK）。`LICENSE` / `package.json` 两处署名未变。
+- ✅ **② 改版本号**：`package.json` 的 `version` 与 `src/version.ts` 的 `PLUGIN_VERSION` 都是 **4.21.1**。
+- ✅ **③ CHANGELOG 定稿日期**：`## 4.21.1 (2026-12-31)` 与 `docs/RELEASE_NOTES_v4.21.1.md` 的 2026-12-31 一致（实际发布日）。
+- ✅ **④ 一次提交 + 打 tag + 推送**：commit `38bbac3`（7 个文件，+182/-71），annotated tag `v4.21.1` 指向该提交；`git push origin main`（`6a67494..38bbac3`）与 `git push origin v4.21.1` 都成功。**tag 一旦推送就不得移动。**
+- ✅ **⑤ 打 `.tgz` 附件**：在隔离 worktree `D:\Cache\Temp\dsh\rel4211\src`（`git worktree add --detach v4.21.1`）里 `pnpm install --frozen-lockfile` + `npm pack`，产出 `dsh-trae-connect-4.21.1.tgz`（18 个文件，1,168,133 B，sha256 `94e2ea93…cdee5a`）。
+- ✅ **⑥ 建 GitHub Release `v4.21.1`**：release id `504932988`，非 draft、非 prerelease；正文用 `docs/RELEASE_NOTES_v4.21.1.md`；附件 1 个：asset id `976065737`，1,168,133 B，state uploaded。走 GitHub API，凭据从本机 credential store 读取，未打印、未落盘。
+- ✅ **⑦ 验证附件**：线上包与本地包 sha256 一致；包内 14 个非 `lib/` 文件与 tag blob 一致、4 个 `lib/` 与隔离树同源重建一致（0 差异；先前的 9 处 CRLF 假报警已用 `--path` 过滤器排除）。
+- ✅ **⑧ 发布核验**：`node scripts/verify-release.mjs --skip-npm` → exit 0（2 项一致：tag 的 package.json 4.21.1、工作树干净）。
+- ⏳ **⑨ 验证安装**：用 Release 上那个 `.tgz` 与 `github:zhaov2012/dsh-trae-connect` 两条路径各装一次，确认能进 DSH（见 §7.3，需维护者配合重启 DSH）。
+
 ### 7.3 发布之后要验的（涉及重启 DSH 与消耗 Trae 额度，需用户确认）
 
 - ① 重启 DSH Desktop（会中断当前运行中的应用）。
@@ -473,6 +515,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - ⑤ 网页登录在真实浏览器里跑通一次（授权 → 回调 → 写凭据 → 模型可对话），并单独验一次"所有回调端口被拒 → MANUAL 粘贴"分支。
 - ⑥ **（4.20.3 新增）** 账号池里挑一个凭据已失效的账号，确认签到那一列显示「需重新登录」或「读取失败」，**不是**「已签到」；账号名册那一行同样。再点一次「删除」，确认先弹确认气泡、且行在名册里换了身份（成员行 → 幽灵行）时气泡不会自己弹出来。
 - ⑦ **（4.21.0 新增）** 账号池「自动选择」当天选中剩余积分最多的账号后不再随余额变化换人；改成手动选号后「自动选择」关闭。卡片上改了「账号测试模型」后立刻点单条/批量测试，请求用的是当下选的模型；目录无免费模型时显示「会消耗积分」的回退文案。幽灵行确认按钮只移出名单、不触发删除请求。过期的 4011 限流行不再挂旧错误体。
+- ⑧ **（4.21.1 新增）** 号池「自动选择」开着时，在对话框积分弹层点另一个账号能直接切过去（池会停止自动挑号，余额与积分表立即重读）；`regions` 写入失败时只剩错误行、账号绑定不变。账号列表不再停在「正在加载账号…」。一次空回复后该账号不再被标成「不可用 + 30 分钟」。
 
 ## 8. 已知限制
 
@@ -494,7 +537,7 @@ dsh plugin --profile desktop add <仓库绝对路径>
 - `docs/RAW_CHAT_PROGRESS.md`、`docs/USAGE_API_RESEARCH.md`
 - `docs/IMPLEMENTATION_PLAN.md`、`docs/PUBLIC_RELEASE_GUIDE.md`
 - `docs/RELEASE_NOTES_v4.20.1.md`（4.20.1 的对外发布说明）、`docs/RELEASE_EXPERIENCE.md`（历次发版的经验记录）
-- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）、`docs/RELEASE_NOTES_v4.20.3.md`（4.20.3 的对外发布说明）、`docs/RELEASE_NOTES_v4.21.0.md`（4.21.0 的对外发布说明）
+- `docs/RELEASE_NOTES_v4.20.2.md`（4.20.2 的对外发布说明）、`docs/RELEASE_NOTES_v4.20.3.md`（4.20.3 的对外发布说明）、`docs/RELEASE_NOTES_v4.21.0.md`（4.21.0 的对外发布说明）、`docs/RELEASE_NOTES_v4.21.1.md`（4.21.1 的对外发布说明）
 - `docs/HANDOFF.md`（本文件；§5.4 记了「附件与 tag 逐字节一致」的做法与核验）
 - `docs/PR_ENTERPRISE_PROVIDER.md`（企业版方案的存档，4.20.0 已移除实现）
 - `docs/CN_MODEL_DIRECTORY_EVIDENCE.md`
