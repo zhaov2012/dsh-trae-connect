@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased (2026-12-31)
+## 4.21.1 (2026-12-31)
 
 ### Fixes
+
+- **对话框积分弹层可直接切账号（号池自动选号开启时也可点）。** 输入框右侧 `Trae CN · 余额` 弹层里的账号行原先在池子自动选号时只渲染纯文本（提示去设置页切换）；现在每一行都是可点按钮，点击复用设置页的 `planAccountSwitch` / `applyAccountSwitch` 顺序（先写 `regions` 关掉 `pool.autoSelect` 并读回校验，再写 `accounts` 绑定目标账号，池的 `enabled`、成员与自动签到保持不变），失败时显示原有错误行且不会继续写绑定，成功后提示池已停止自动挑号并立即重读余额与积分表。对应 `src/client/ComposerPoints.tsx`、`src/client/locales.ts`、`tests/composer-points.spec.tsx`。
 
 - **去掉「启用国内版模型」开关。** 本 fork 只服务国内版 Trae，「能力」栏第一行的 `row.regionEnableLabel` 开关（连同关闭提示 `row.regionOffNotice`、死样式 `.dsm-trae-region-pref` / `.dsm-trae-region-off-notice`、三条文案键和 `toggleRegion` 逻辑）一并移除。模型列表保存时固定写入 `enabled: true`；Host 侧的 `regionEnabled` opt-out 语义保留不动，以免破坏已有配置和配置级关闭通道。输入框积分位置选择器不再因该开关关闭而禁用（积分显示已改由积分开关控制）。
 - **号池不再把一次空回复标成「不可用」。** 一次 agent-v3 轮次以 `task_completion=false, finish_reason=unknown` 空结束（桥接层原文重试一次仍空）时，以前 `poolOutcomeForFailure` 把它记为 `unavailable`，触发 30 分钟冷却并把该行画成「不可用 + 相对时间」。现在与 `model-probe.ts` 对齐记为 `failed`（短冷却 2 分钟），`healPoolProbe` 同时纠正存量 `unavailable` 空回复记录并剥掉 `retryAtMs`（界面刷新即不再显示该误判）。另补 `agent-v3.ts` 过滤带非空 `parent_agent_run_id` 的子代理内部事件（与 `agent-v5.ts` 一致），避免子流的 `turn_completion` 提前结束父流或混入子流文本。测试：`tests/pool-incomplete-turn.spec.ts` 与 `tests/agent-v3.spec.ts` 新增用例（先确认失败、修后转绿）。
@@ -13,7 +15,7 @@
 
 ### Verification
 
-- `pnpm exec vitest run`：147 文件 / 1957 例全过；`pnpm run verify:privacy`：17 项全 OK、无 skip。
+- `pnpm exec vitest run`：148 文件 / 1962 例全过；`pnpm run verify:privacy`：17 项全 OK、无 skip。
 
 ## 4.21.0 (2026-12-30)
 

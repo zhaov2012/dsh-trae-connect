@@ -1109,22 +1109,81 @@ describe('issue #95: one account, one number, one read', () => {
     expect(screen.getByText(/composer\.manualPoolPicks/)).toBeTruthy()
   })
 
-  it('does not offer an account switch while the pool is choosing', async () => {
-    // With a pool running the binding does not decide who bills — the pool
-    // does. A switch that cannot change the billing is a control that must not
-    // be drawn (the same rule the pool card follows with its manual picker).
+  it('switches from the composer even while the pool auto-selects, turning autoSelect off FIRST', async () => {
+    // The composer is where the user is working: sending them to Settings to
+    // switch accounts is the friction this control exists to remove. A row
+    // click runs the same two-write plan the card runs — regions (autoSelect
+    // false, pool still enabled, members kept) THEN accounts.
     stubDivergent({ usageGeneral: 3400, tableGeneral: 3400, pool: true })
-    const { scope } = makeScope(true)
+    const holder = makeScope(true, {
+      accounts: { cn: 'account-1', ai: 'keep-me' },
+      regions: {
+        cn: {
+          enabled: true,
+          pool: {
+            enabled: true,
+            autoSelect: true,
+            autoCheckin: true,
+            memberAccountIds: ['account-1', 'account-2'],
+          },
+        },
+      },
+    })
     render(
       <ComposerPointsGate
         t={t}
-        settingsScope={scope as never}
+        settingsScope={holder.scope as never}
         useProjection={() => ({ lastUsed: { provider: 'trae' } })}
       />,
     )
     await openPanel()
 
-    expect(screen.queryAllByRole('button', { name: /composer\.switchTo/ })).toHaveLength(0)
-    expect(screen.getByText(/composer\.poolPicks/)).toBeTruthy()
+    const switches = screen.getAllByRole('button', { name: /composer\.switchTo/ }) as HTMLButtonElement[]
+    expect(switches).toHaveLength(2)
+    const other = switches.find(button => !button.disabled)
+    if (other === undefined) throw new Error('expected a switchable account row')
+    fireEvent.click(other)
+
+    await waitFor(() => { expect(holder.writes).toHaveLength(2) })
+    expect(holder.writes.map(write => write.field)).toEqual(['regions', 'accounts'])
+    const regionsValue = holder.writes[0]?.value as { cn: { pool: Record<string, unknown> } }
+    expect(regionsValue.cn.pool.autoSelect).toBe(false)
+    expect(regionsValue.cn.pool.enabled).toBe(true)
+    expect(regionsValue.cn.pool.autoCheckin).toBe(true)
+    expect(regionsValue.cn.pool.memberAccountIds).toEqual(['account-1', 'account-2'])
+    expect(holder.writes[1]?.value).toEqual({ cn: 'account-2', ai: 'keep-me' })
+  })
+
+  it('does not write the binding when the pool autoSelect write is refused', async () => {
+    stubDivergent({ usageGeneral: 3400, tableGeneral: 3400, pool: true })
+    const holder = makeScope(true, {
+      accounts: { cn: 'account-1' },
+      regions: { cn: { enabled: true, pool: { enabled: true, autoSelect: true } } },
+    })
+    const baseScope = holder.scope as { set: (field: string, next: unknown) => Promise<boolean> }
+    const originalSet = baseScope.set.bind(baseScope)
+    baseScope.set = async (field: string, next: unknown) => {
+      if (field === 'regions') {
+        holder.writes.push({ field, value: next })
+        return false
+      }
+      return originalSet(field, next)
+    }
+    render(
+      <ComposerPointsGate
+        t={t}
+        settingsScope={baseScope as never}
+        useProjection={() => ({ lastUsed: { provider: 'trae' } })}
+      />,
+    )
+    await openPanel()
+
+    const switches = screen.getAllByRole('button', { name: /composer\.switchTo/ }) as HTMLButtonElement[]
+    const other = switches.find(button => !button.disabled)
+    if (other === undefined) throw new Error('expected a switchable account row')
+    fireEvent.click(other)
+
+    await waitFor(() => { expect(screen.getByText(/composer\.refreshFailed/)).toBeTruthy() })
+    expect(holder.writes.map(write => write.field)).toEqual(['regions'])
   })
 })

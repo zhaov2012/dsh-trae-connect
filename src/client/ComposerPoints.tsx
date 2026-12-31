@@ -21,10 +21,9 @@
  * request path would bill right now (the pool's `current` flag, then the
  * document's own id), not the saved binding the `selected` flag names.
  *
- * While an account POOL is running the rows are not switchable: a row click
- * writes the saved binding, and the pool — not the binding — decides who bills.
- * The account name and the dot stay; only the button goes, and the panel says
- * why.
+ * Switching from the panel works even while an account POOL is auto-selecting:
+ * a row click runs `planAccountSwitch` (turn pool `autoSelect` off first, then
+ * bind the account) so the pool stops overriding the pick on the next request.
  *
  * The panel's header carries the account-pool test batch, labelled 「刷新」, and
  * a SETTINGS pill that opens this plugin's own page in the wide Settings dialog
@@ -58,9 +57,10 @@ import { useAnchoredPosition, useDismissOnOutsidePointer } from './popover.ts'
 import {
   TRAE_ACCOUNT_CREDITS_PATH,
   TRAE_USAGE_PATH,
-  configuredAccountsOf,
+  unwrapVolatileDeep,
   withTraeRegion,
 } from '../status-paths.ts'
+import { applyAccountSwitch, planAccountSwitch } from './account-switch.ts'
 import { COMPOSER_POINTS_CSS } from './styles.ts'
 import { formatDateTime } from './display.ts'
 import { expiryHeadlineKey, expiryNotice, expiryToneClass } from './expiry-ladder.ts'
@@ -258,6 +258,7 @@ export function ComposerPoints(props: ComposerPointsProps) {
   const [usage, setUsage] = useState<TraeWebUsage | undefined>(undefined)
   const [accountCredits, setAccountCredits] = useState<TraeWebAccountCredit[] | undefined>(undefined)
   const [switchingId, setSwitchingId] = useState<string | undefined>(undefined)
+  const [pinnedNote, setPinnedNote] = useState(false)
   const [failed, setFailed] = useState(false)
   /**
    * The settings button was pressed on a host with no route to the page.
@@ -472,11 +473,11 @@ export function ComposerPoints(props: ComposerPointsProps) {
    * Switch to another account, then re-read both the usage document and the
    * table so the marker, the readout, and the panel all move together.
    *
-   * The merge goes through the shared `configuredAccountsOf` helper (the card
-   * uses the same one): writing only `[region]: id` would drop the other
-   * region's selection. The write is read-back checked — `set()` resolving is
-   * not proof it landed — so a refused write reports failure instead of
-   * showing a marker on an account that was never selected.
+   * Uses the SAME plan the settings card uses (`planAccountSwitch`): while the
+   * pool auto-selects it turns `autoSelect` off FIRST and then binds the account,
+   * so the Host stops overruling the pick. Each write is read-back checked — a
+   * refused `regions` write must not be followed by an `accounts` write that
+   * the pool would immediately overrule.
    */
   const switchTo = async (accountId: string): Promise<void> => {
     if (settingsScope === undefined || settingsScope.getSnapshot().writable !== true) return
@@ -487,12 +488,17 @@ export function ComposerPoints(props: ComposerPointsProps) {
     setSwitchingId(accountId)
     setFailed(false)
     try {
-      const configured = configuredAccountsOf(settingsScope.getSnapshot().value)
-      const accepted = await settingsScope.set('accounts', { ...configured, [activeRegion]: accountId })
-      const readBack = configuredAccountsOf(settingsScope.getSnapshot().value)
-      if (accepted === false || readBack[activeRegion] !== accountId) {
-        throw new Error('the Host did not persist the switch')
-      }
+      const plan = planAccountSwitch(unwrapVolatileDeep(settingsScope.getSnapshot().value), activeRegion, accountId)
+      await applyAccountSwitch(
+        async (field, value, landed) => {
+          const accepted = await settingsScope.set(field, value)
+          if (accepted === false || !landed(unwrapVolatileDeep(settingsScope.getSnapshot().value))) {
+            throw new Error(`the Host did not persist ${field}`)
+          }
+        },
+        plan,
+      )
+      if (mounted.current) setPinnedNote(plan.disabledAutoSelect)
       await fetchUsage()
       await fetchAccountCredits()
     } catch {
@@ -717,16 +723,8 @@ export function ComposerPoints(props: ComposerPointsProps) {
     return { ...row, generalAvailable: general }
   })
   const canSwitch = settingsScope !== undefined && settingsScope.getSnapshot().writable === true
-  /**
-   * Whether the ACCOUNT POOL is the one choosing who bills.
-   *
-   * The pool card answers the same question in one line (「当前计费：X」) and
-   * drops its manual picker, because with the pool on the binding does not
-   * decide who serves. This panel follows the same rule: a row click writes
-   * the saved binding, so while the pool is running the rows are a READOUT of
-   * the balances, not a switch.
-   */
-  const poolPicks = signedIn?.pool?.enabled === true && signedIn.pool.autoSelect !== false
+  /** True only before this composer session has pinned an account by hand. */
+  const poolPicks = signedIn?.pool?.enabled === true && signedIn.pool.autoSelect !== false && !pinnedNote
   /**
    * This panel's account pool, when the Host reports one.
    *
@@ -928,30 +926,16 @@ export function ComposerPoints(props: ComposerPointsProps) {
                       return (
                         <tr key={row.id} className={current ? 'dsm-trae-composer-panel-row-current' : undefined}>
                           <th scope="row">
-                            {/* NOT A SWITCH while the pool is choosing.
-                                A row click writes the SAVED BINDING, and a
-                                running pool picks the billing account itself
-                                (the pool card hides its own manual picker for
-                                exactly this reason). Offering a switch that
-                                cannot change the billing is a control that
-                                must not be drawn — and the account name still
-                                has to be on screen, so the row keeps its dot
-                                and loses only the button. */}
-                            {poolPicks
-                              ? <span className="dsm-trae-composer-panel-account">
-                                  <span className="dsm-trae-composer-panel-dot" aria-hidden="true" />
-                                  <span className="dsm-trae-composer-panel-name">{row.accountName}</span>
-                                </span>
-                              : <button
-                                type="button"
-                                className="dsm-trae-composer-panel-switch"
-                                disabled={!canSwitch || switchingId !== undefined || current}
-                                aria-label={t('composer.switchTo', { account: row.accountName })}
-                                onClick={() => { void switchTo(row.id) }}
-                              >
-                                <span className="dsm-trae-composer-panel-dot" aria-hidden="true" />
-                                <span className="dsm-trae-composer-panel-name">{row.accountName}</span>
-                              </button>}
+                            <button
+                              type="button"
+                              className="dsm-trae-composer-panel-switch"
+                              disabled={!canSwitch || switchingId !== undefined || current}
+                              aria-label={t('composer.switchTo', { account: row.accountName })}
+                              onClick={() => { void switchTo(row.id) }}
+                            >
+                              <span className="dsm-trae-composer-panel-dot" aria-hidden="true" />
+                              <span className="dsm-trae-composer-panel-name">{row.accountName}</span>
+                            </button>
                           </th>
                           <td className="dsm-trae-composer-panel-num">
                             {row.generalAvailable === undefined ? '—' : formatCredits(row.generalAvailable)}
@@ -993,15 +977,13 @@ export function ComposerPoints(props: ComposerPointsProps) {
               {t('composer.lastRefresh')} {lastRefresh === undefined ? '—' : formatClock(lastRefresh)}
             </span>
           </div>
-          {/* WHY the rows are not clickable. A silent change of affordance is
-              read as a broken control, so the reason is stated in the panel
-              itself — the same reason the pool card gives for dropping its
-              manual picker. */}
           {poolPicks
             ? <p className="dsm-trae-composer-panel-note" role="status">{t('composer.poolPicks')}</p>
-            : signedIn?.pool?.enabled === true
-              ? <p className="dsm-trae-composer-panel-note" role="status">{t('composer.manualPoolPicks')}</p>
-              : null}
+            : pinnedNote
+              ? <p className="dsm-trae-composer-panel-note" role="status">{t('row.poolSwitchPinnedNotice')}</p>
+              : signedIn?.pool?.enabled === true
+                ? <p className="dsm-trae-composer-panel-note" role="status">{t('composer.manualPoolPicks')}</p>
+                : null}
           {failed ? <p className="dsm-trae-composer-panel-error" role="status">{t('composer.refreshFailed')}</p> : null}
           {settingsFailed
             ? <p className="dsm-trae-composer-panel-error" role="status">{t('composer.openSettingsFailed')}</p>
