@@ -1372,6 +1372,15 @@ export function translateAgentV3Response(response: Response, allowedNames: Reado
           return
         }
         const record = asRecord(data)
+        // Trae can multiplex internal sub-agent runs into the same SSE stream
+        // (same contract as agent-v5.ts, issue #168). Their text, thoughts,
+        // tool calls and — critically — `turn_completion` frames belong to the
+        // child run: a child ending with `task_completion: false` or no
+        // `finish_reason` used to set `sawTerminal = true` and abort the parent
+        // turn, which is one way a healthy turn ended empty. `parent_agent_run_id`
+        // is `null` on parent-run frames (observed 2026-12-31 wire capture).
+        const parentRunId = record?.['parent_agent_run_id']
+        if (parentRunId !== undefined && parentRunId !== null && parentRunId !== '' && parentRunId !== false) return
         if (name === 'thought') {
           if (record === undefined) return
           emitOutput(textValue(record['thought']), textValue(record['reasoning_content']))

@@ -282,7 +282,12 @@ export function poolOutcomeForFailure(kind: string, message: string): TraePoolOu
     case 'authentication': return 'credential-rejected'
     case 'hard_credit': return 'out-of-credit'
     case 'soft_rate': return 'rate-limited'
-    case 'server': return 'unavailable'
+    // An empty/incomplete turn ("task_completion=false, finish_reason=unknown")
+    // says nothing about whether the ACCOUNT is usable — the bridge already
+    // retried it once verbatim. Treating it as `unavailable` benched a healthy
+    // account for 30 minutes and painted it "不可用" (2026-12-31 user report).
+    // Keep it aligned with `model-probe.ts` (`verdict: 'unknown'` -> `'failed'`).
+    case 'server': return isIncompleteTurnMessage(message) ? 'failed' : 'unavailable'
     case 'not_found': return 'not-found'
     case 'client': return 'failed'
     case 'unsupported': return 'failed'
@@ -301,7 +306,20 @@ export function poolOutcomeForFailure(kind: string, message: string): TraePoolOu
  * recovered. Reading heals them into a `rate-limited` probe whose cooldown is
  * measured from the original timestamp (already elapsed for old records).
  */
+/** Message fragments emitted when a turn ended with no answer text or tool call. */
+function isIncompleteTurnMessage(message: string | undefined): boolean {
+  return message !== undefined
+    && /Trae returned an incomplete response|agent-v3 ended with task_completion|agent-v3 returned no content/i.test(message)
+}
+
 export function healPoolProbe(probe: TraePoolProbe, nowMs: number): TraePoolProbe {
+  if (probe.outcome === 'unavailable' && isIncompleteTurnMessage(probe.message)) {
+    // Older builds persisted `unavailable` (30-min cooldown + 「不可用」 label)
+    // for an empty agent-v3 turn. Drop any inherited retryAtMs too: web-status
+    // hides non-excluded probes only when `retryAtMs` is absent.
+    const { retryAtMs: _retryAtMs, ...rest } = probe
+    return { ...rest, outcome: 'failed', atMs: Math.min(probe.atMs, nowMs) }
+  }
   if (probe.outcome !== 'credential-rejected') return probe
   if (probe.message === undefined || !/4011|access_rejected/i.test(probe.message)) return probe
   return {
@@ -346,7 +364,11 @@ export function exclusionOf(
     case 'unavailable':
       return retryDue(probe, nowMs) ? undefined : 'unavailable'
     case 'failed':
-      return retryDue(probe, nowMs) ? undefined : 'failed'
+      // One empty model turn is a blip on ONE generation, not proof the account
+      // cannot serve: bench on the short clock rather than half an hour.
+      return isIncompleteTurnMessage(probe.message)
+        ? (retryDue(probe, nowMs, MODEL_BUSY_COOLDOWN_MS) ? undefined : 'failed')
+        : (retryDue(probe, nowMs) ? undefined : 'failed')
     case 'rate-limited':
       return retryDue(probe, nowMs) ? undefined : 'rate-limited'
     case 'model-busy':

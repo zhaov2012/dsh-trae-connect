@@ -454,6 +454,23 @@ describe('agent-v3 through TraeSoloBridge', () => {
     }
   })
 
+  it('ignores internal sub-agent events (parent_agent_run_id) instead of ending the parent turn', async () => {
+    const response = translateAgentV3Response(agentV3Response([
+      agentV3Event('thought', { thought: 'child-private-thought', parent_agent_run_id: 'arun_child1', agent_run_id: 'arun_child1' }),
+      agentV3Event('output', { response: 'child-internal-text', parent_agent_run_id: 'arun_child1' }),
+      agentV3Event('tool_call', { toolcall_id: 'call_child', tool_name: 'echo', arguments: '{"text":"child"}', parent_agent_run_id: 'arun_child1' }),
+      agentV3Event('turn_completion', { task_completion: false, parent_agent_run_id: 'arun_child1' }),
+      agentV3Event('output', { response: 'parent-pong' }),
+      agentV3Event('turn_completion', { finish_reason: 'stop', task_completion: true, parent_agent_run_id: null }),
+    ]), new Set(['echo']))
+    const text = await response.text()
+    expect(text).toContain('parent-pong')
+    expect(text).toContain('"finish_reason":"stop"')
+    expect(text).not.toContain('child-private-thought')
+    expect(text).not.toContain('child-internal-text')
+    expect(text).not.toContain('call_child')
+  })
+
   it('silently retries one incomplete agent-v3 response with the exact same prepared body', async () => {
     const bodies: string[] = []
     const pins: string[] = []
