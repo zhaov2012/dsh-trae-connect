@@ -111,6 +111,18 @@ export interface TraeUsageRouteOptions {
    */
   accountStateOf?(panel: TraePanel, accountId: string): Promise<TraeWebAccountState | undefined>
   /**
+   * Batched sibling of {@link accountStateOf}: ONE usage document needs the
+   * bound account's row too, which already paid for `snapshot()` +
+   * `checkinStatus()`. When the Host supplies this, `traeWebUsage` fills the
+   * bound row from its own result instead of letting the card fire a second
+   * `TRAE_ACCOUNT_STATUS_PATH` call for the same account.
+   */
+  accountStatesOf?(panel: TraePanel, accountIds: readonly string[], preloaded?: {
+    accountId: string
+    snapshot?: PromiseSettledResult<Awaited<ReturnType<TraeUsageClient['snapshot']>>>
+    checkin?: PromiseSettledResult<Awaited<ReturnType<TraeUsageClient['checkinStatus']>>>
+  }): Promise<TraeWebAccountState[]>
+  /**
    * Claim today's check-in reward for ONE named account, without moving the
    * binding. Optional: absent means the per-row claim button is disabled (the
    * check-in surface simply is not offered).
@@ -946,10 +958,31 @@ export async function traeWebUsage(
   // read (issue #25). A healthy account must not pay for extra upstream calls.
   const exhausted = credits !== undefined && credits.workAvailable <= 0 && credits.generalAvailable <= 0
   const alternatives = exhausted ? await creditAlternatives(deps, panel, accounts) : undefined
+  /**
+   * Seed the per-account status cache with the bound row's figures we JUST
+   * measured above (issue #77 follow-up). Previously the card opened the pool
+   * section, fetched every account's `TRAE_ACCOUNT_STATUS_PATH` separately, and
+   * paid for the bound account's `snapshot()` + `checkinStatus()` a SECOND time
+   * while its figures were already on this very document.
+   */
+  const accountStates = deps.accountStatesOf === undefined || accounts.length === 0
+    ? undefined
+    : await deps.accountStatesOf(panel, accounts.map(item => item.id), {
+      accountId: account.accountId,
+      ...snapshotResult.status === 'fulfilled'
+        ? { snapshot: { status: 'fulfilled' as const, value: snapshotResult.value } }
+        : { snapshot: { status: 'rejected' as const, reason: snapshotResult.reason } },
+      ...checkinResult.status === 'fulfilled' && checkinResult.value !== undefined
+        ? { checkin: { status: 'fulfilled' as const, value: checkinResult.value } }
+        : checkinResult.status === 'rejected'
+          ? { checkin: { status: 'rejected' as const, reason: checkinResult.reason } }
+          : {},
+    }).catch((): undefined => undefined)
   return {
     status: 'signed-in',
     ...account,
     ...poolSection,
+    ...accountStates === undefined || accountStates.length === 0 ? {} : { accountStates },
     ...credits === undefined
       ? { creditsError: snapshotResult.status === 'rejected' ? safeMessage(snapshotResult.reason) : 'unknown' }
       : { credits },
@@ -1075,17 +1108,27 @@ export async function traeWebPool(
    *   carries from `localMemberNames` when the Host offers it.
    * - `checkinState`: the measurement cache, read synchronously.
    */
+  const localNames = await pool.localMemberNames?.(panel).catch((): Record<string, string> => ({})) ?? {}
+  const otherSource = fast || pool.localMembers === undefined
+    ? undefined
+    : await pool.localMembers(panel).catch((): undefined => undefined)
   const others = fast
     ? members
         .filter(member => !rankedIds.has(member.account.id))
         .map(member => member.account)
-    : (await pool.otherAccounts?.(panel) ?? []).filter(account => !rankedIds.has(account.id))
+    : otherSource !== undefined
+      ? otherSource
+          .filter(member => !rankedIds.has(member.account.id))
+          .map(member => member.account)
+      : (await pool.otherAccounts?.(panel) ?? []).filter(account => !rankedIds.has(account.id))
   const checkinState: Record<string, TraePoolCheckinState> = fast
     ? { ...pool.cachedCheckinState?.(panel) ?? {} }
     : await pool.checkinState?.(panel).catch((): Record<string, TraePoolCheckinState> => ({})) ?? {}
-  const memberNames: Record<string, string> = fast
-    ? await pool.localMemberNames?.(panel).catch((): Record<string, string> => ({})) ?? {}
-    : await pool.memberNames?.(panel).catch((): Record<string, string> => ({})) ?? {}
+  const memberNames: Record<string, string> = fast || pool.localMembers === undefined
+    ? (fast
+      ? localNames
+      : await pool.memberNames?.(panel).catch((): Record<string, string> => ({})) ?? {})
+    : { ...localNames, ...Object.fromEntries((otherSource ?? members).map(member => [member.account.id, member.account.accountName])) }
   const currentAccountId = await pool.currentAccountId?.(panel).catch((): undefined => undefined)
   /**
    * A row per listed account, members first.
@@ -1452,7 +1495,9 @@ export function registerTraeUsageRoute(ctx: Context, deps: TraeUsageRouteOptions
         const panel = requestRegion(req, res)
         if (panel === undefined) return
         try {
-          const accounts = await deps.store(panel).accounts()
+          // Explicit user press ("detect accounts"): must see a login added to
+          // the Trae app seconds ago, bypassing the mirror TTL memo.
+          const accounts = await deps.store(panel).accounts({ forceMirror: true })
           json(res, 200, { accounts })
         } catch (error: unknown) {
           json(res, 500, { error: safeMessage(error) })

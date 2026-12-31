@@ -13,13 +13,11 @@ import type { ReactElement, ReactNode } from 'react'
 import {
   configuredAccountsOf,
   DRAW_IMAGE_PANELS,
-  nextRegionEnabled,
   nextRegionCreditPosition,
   nextRegionDirectory,
   nextRegionDrawImage,
   refreshIntervalMinutesOf,
   regionCreditPositionOf,
-  regionEnabledOf,
   regionPerAccountCheckinDeviceOf,
   TRAE_ACCOUNT_STATUS_PATH,
   TRAE_ACCOUNTS_REFRESH_PATH,
@@ -454,8 +452,6 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   const [closedModelGroups, setClosedModelGroups] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [switchingAccount, setSwitchingAccount] = useState(false)
-  /** Region whose on/off checkbox write is in flight, so its box can't race. */
-  const [togglingRegion, setTogglingRegion] = useState<TraePanel | undefined>(undefined)
   /**
    * Outcome of the last "refresh accounts" press (issue #25).
    *
@@ -829,26 +825,20 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   }
 
   void settingsRevision
-  /**
-   * Whether one region's provider is switched on, read off the SAME committed
-   * settings document the Host reads (`regionEnabledOf` mirrors the Host's
-   * `regionStateOf` opt-out rule: only an explicit `false` disables). Reading
-   * the stored value rather than echoing local state means a rejected write,
-   * another window's change, or a restart all converge on the truth.
-   *
-   * The whole settings section is passed deliberately: `regionEnabledOf`
-   * accepts either it or the bare `regions` map, because passing the section
-   * where the map was expected was a shipped bug (the lookup read
-   * `section['cn']`, found nothing, and reported `true` forever — the checkbox
-   * stayed checked and clicking it appeared dead while the write succeeded).
-   */
-  const regionOn = (item: TraePanel): boolean =>
-    regionEnabledOf(settingsScope?.getSnapshot().value, item)
-  const activeRegionOn = regionOn(activeRegion)
+  // Counts full usage documents in flight per region. While one is in flight
+  // (notably right after the first-paint fast document), per-account row reads
+  // are HELD BACK: the full document carries pre-measured `accountStates`, so
+  // firing N status calls on the fast paint's render only to receive the same
+  // figures a moment later was the double-read that made opening the card slow.
+  const [fullInflightByRegion, setFullInflightByRegion] = useState<Record<string, number>>({})
+
   const refreshUsage = useCallback(async (
     region: TraePanel,
     signal?: AbortSignal,
   ): Promise<TraeWebUsage | undefined> => {
+    if (mounted.current) {
+      setFullInflightByRegion(prev => ({ ...prev, [region]: (prev[region] ?? 0) + 1 }))
+    }
     try {
       const response = await fetch(resolveRequestUrl(withTraeRegion(TRAE_USAGE_PATH, region)), {
         headers: { accept: 'application/json' },
@@ -860,6 +850,16 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
       const usage = value as TraeWebUsage
       if (mounted.current && signal?.aborted !== true) {
         setStatusByRegion(prev => ({ ...prev, [region]: usage }))
+        if (usage.status === 'signed-in' && usage.accountStates !== undefined) {
+          const seeded: Record<string, TraeWebAccountState> = {}
+          for (const entry of usage.accountStates) seeded[entry.id] = entry
+          setAccountStatusByRegion(prev => ({ ...prev, [region]: { ...prev[region], ...seeded } }))
+          setAccountStatusErrorByRegion(prev => {
+            const next = { ...prev[region] }
+            for (const id of Object.keys(seeded)) delete next[id]
+            return { ...prev, [region]: next }
+          })
+        }
       }
       return usage
     } catch (error: unknown) {
@@ -870,6 +870,10 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
         }))
       }
       return undefined
+    } finally {
+      if (mounted.current) {
+        setFullInflightByRegion(prev => ({ ...prev, [region]: Math.max(0, (prev[region] ?? 1) - 1) }))
+      }
     }
   }, [t])
 
@@ -921,7 +925,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   }, [])
 
   useEffect(() => {
-    if (!open || !activeRegionOn) return
+    if (!open) return
     const controller = new AbortController()
     void (async () => {
       // Paint first, then pay for the live figures. Sequential on purpose: the full
@@ -931,7 +935,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
       void refreshUsage(activeRegion, controller.signal)
     })()
     return () => { controller.abort() }
-  }, [open, activeRegion, activeRegionOn, refreshUsage, refreshUsageFast])
+  }, [open, activeRegion, refreshUsage, refreshUsageFast])
 
   /**
    * The document actually on screen for this region, and whether one has arrived.
@@ -970,7 +974,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
   }, [activeRegion])
 
   useEffect(() => {
-    if (!open || !activeRegionOn || status.status !== 'signed-in') return
+    if (!open || status.status !== 'signed-in') return
     const controller = new AbortController()
     const timer = window.setInterval(() => { void refreshUsage(activeRegion, controller.signal) }, refreshIntervalMs)
     return () => {
@@ -982,7 +986,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     // next remount. The cleanup above is what makes that safe — the old
     // interval is cleared and its in-flight read aborted before the new one
     // starts, so a change can never leave two loops running.
-  }, [open, activeRegion, activeRegionOn, refreshUsage, status.status, refreshIntervalMs])
+  }, [open, activeRegion, refreshUsage, status.status, refreshIntervalMs])
 
   const rescanAccounts = async (): Promise<void> => {
     setBusy(true)
@@ -1248,7 +1252,8 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
    * burst of upstream calls for rows already loaded.
    */
   useEffect(() => {
-    if (!open || !activeRegionOn || status.status !== 'signed-in' || status.accounts.length === 0) return
+    if (!open || status.status !== 'signed-in' || status.accounts.length === 0) return
+    if ((fullInflightByRegion[activeRegion] ?? 0) > 0) return
     const accountsKey = status.accounts.map(account => account.id).join('\u0000')
     const loadedIds = accountStatusByRegion[activeRegion]
     const failedIds = accountStatusErrorByRegion[activeRegion]
@@ -1260,32 +1265,7 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
     // `todo.length === 0` early return — so the loop converges after one pass.
     // `loadAccountStatus` is recreated per render but is only used when `todo`
     // is non-empty, so it is deliberately excluded from the dependency list.
-  }, [open, activeRegionOn, status, accountStatusByRegion, accountStatusErrorByRegion]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  /**
-   * Switch one region's provider off or on (issue #11). The write carries the
-   * region's whole slot through untouched — only `enabled` changes — so the
-   * user's directory, model picks, image opt-ins and budgets survive a
-   * round trip. The Host withdraws or restores the provider route on the next
-   * `onChange`, which is what actually removes it from DSH's model picker.
-   */
-  const toggleRegion = async (item: TraePanel, enabled: boolean): Promise<void> => {
-    if (settingsScope === undefined || settingsScope.getSnapshot().writable !== true) return
-    setTogglingRegion(item)
-    setWriteError(undefined)
-    try {
-      // `nextRegionEnabled` unwraps the settings section itself and returns the
-      // bare `regions` map, which is exactly what this field write needs.
-      await writeSettingsField(settingsScope, 'regions',
-        nextRegionEnabled(settingsScope.getSnapshot().value, item, enabled),
-        readBack => regionSlotsOf(readBack)[item] !== undefined
-          && (regionSlotsOf(readBack)[item] as { enabled?: unknown }).enabled === enabled)
-    } catch (error: unknown) {
-      if (mounted.current) setWriteError(error instanceof Error ? error.message : t('row.requestFailed'))
-    } finally {
-      if (mounted.current) setTogglingRegion(undefined)
-    }
-  }
+  }, [open, status, accountStatusByRegion, accountStatusErrorByRegion, fullInflightByRegion, activeRegion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * One-click availability test for a list of models of the active region.
@@ -1750,8 +1730,10 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
       // Both are the user's standing choices, not the model directory's
       // business, so they are carried through verbatim. The spread is of the
       // UNWRAPPED slot, so no live reference can leak into the document.
+      // CN-ONLY: the provider is always on — a leftover `enabled: false` from an
+      // older build (or a hand-edited settings file) must not disable it.
       const nextSlot = {
-        enabled: regionOn(activeRegion),
+        enabled: true,
         // `orderedModels` (not `visibleModels`): the persisted directory is what
         // the DSH model picker renders, and it must carry the same fixed order
         // the card shows (issue #52). Same SET of rows either way — a save must
@@ -2105,9 +2087,6 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
       {switchNote === undefined
         ? null
         : <p className="dsm-trae-usage-note" role="status">{switchNote}</p>}
-      {regionOn(activeRegion)
-        ? null
-        : <p className="dsm-trae-region-off-notice" role="status">{t('row.regionOffNotice')}</p>}
       {/* THE CARD'S SECTIONS. These are deliberately drawn in the app's own
           settings idiom (an underlined strip): they split ONE document
           (this provider's accounts, models, capabilities and diagnostics)
@@ -2202,9 +2181,6 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           panel={activeRegion}
           status={status}
           statusLabel={label}
-          regionOn={activeRegionOn}
-          onToggleRegion={value => { void toggleRegion(activeRegion, value) }}
-          regionBusy={togglingRegion !== undefined}
           showPointsInMainUi={settingsEdits.showPointsInMainUi}
           onToggleShowPoints={value => { void writePreference('showPointsInMainUi', value) }}
           creditPosition={creditPositionOn(activeRegion)}
@@ -2275,9 +2251,6 @@ export function TraeUsageCard({ t, settingsScope, view, surface, backToConversat
           panel={activeRegion}
           status={status}
           statusLabel={label}
-          regionOn={activeRegionOn}
-          onToggleRegion={value => { void toggleRegion(activeRegion, value) }}
-          regionBusy={togglingRegion !== undefined}
           showPointsInMainUi={settingsEdits.showPointsInMainUi}
           onToggleShowPoints={value => { void writePreference('showPointsInMainUi', value) }}
           creditPosition={creditPositionOn(activeRegion)}

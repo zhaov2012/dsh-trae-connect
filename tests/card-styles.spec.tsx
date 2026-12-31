@@ -128,10 +128,9 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
       new Response(JSON.stringify(usageDocument()), { status: 200 }))
     render(<TraeUsageCard t={t} settingsScope={scope() as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    // The provider switch is part of the block under test and only renders
-    // expanded. (It used to be the region row's tab hint — CN-ONLY moved the
-    // switch itself into the capabilities section.)
-    await screen.findByText(/row\.regionEnableLabel/)
+    // The preference switches are part of the block under test and only render
+    // expanded (CN-ONLY removed the provider enable switch).
+    await screen.findByRole('checkbox', { name: /^row\.showPointsInMainUi\b/ })
 
     expect(TRAE_CARD_CSS).toContain('.dsm-trae-page[data-tabs-stuck=')
     const defined = styledClasses()
@@ -179,7 +178,7 @@ describe('the card stylesheet behind the 3.2.0 settings and account blocks', () 
     })
     render(<TraeUsageCard t={t} settingsScope={scope() as never} />)
     fireEvent.click(screen.getByRole('button', { name: /row\.title/ }))
-    await screen.findByText(/row\.regionEnableLabel/)
+    await screen.findByRole('checkbox', { name: /^row\.showPointsInMainUi\b/ })
 
     fireEvent.click(screen.getByRole('button', { name: 'row.webLoginButton' }))
     // The pending phase is in the DOM once the Host has answered the start.

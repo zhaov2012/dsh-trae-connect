@@ -1663,6 +1663,12 @@ export type TraeWebUsage =
     /** See the signed-out shape: GLOBAL, absent reads as OFF. */
     sidebarPanelEnabled?: boolean
     accounts: readonly TraeWebAccount[]
+    /**
+     * Per-account row states pre-measured while assembling this document (so
+     * opening the card seeds its row cache instead of re-reading every row's
+     * check-in/balance — and the bound account's balance — a second time).
+     */
+    accountStates?: readonly TraeWebAccountState[]
     models: readonly TraeWebModel[]
     enabledModelIds: readonly string[]
     /**

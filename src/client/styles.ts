@@ -114,7 +114,6 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-diag-hint{margin:10px 0 0;color:var(--dsw-alias-label-tertiary,#999);font-size:12px;line-height:18px}
 .dsm-trae-credits-unavailable{margin:10px 0 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
 .dsm-trae-account-value-muted{color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px}
-.dsm-trae-region-off-notice{margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:10px;color:var(--dsw-alias-label-secondary,#c6c9d0);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-3,#2a2c33)}
 .dsm-trae-usage-account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,#3a3d45);border-radius:14px;background:var(--dsw-alias-bg-layer-2,#24262c)}
 .dsm-trae-usage-account-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .dsm-trae-usage-expiry{padding-left:19px;color:var(--dsw-alias-label-tertiary,#9aa0a8);font-size:12px;line-height:18px}
@@ -173,14 +172,6 @@ export const TRAE_CARD_CSS = `
 .dsm-trae-pref b{font-weight:500;color:var(--dsw-alias-label-primary,#e6e6e6)}
 .dsm-trae-pref-hint{color:var(--dsw-alias-label-tertiary,#9aa0a8);font-size:12px;line-height:17px}
 .dsm-trae-pref span{min-width:0}
-/* THE PROVIDER SWITCH — the first line of the 「能力」 list.
- *
- * It used to be a chip in the card's region row, where it was one control
- * among a row of tabs. Here it governs every line below it (with it off, the
- * others describe something the plugin may not do at all), so it gets a rule
- * of its own: a hairline under it separates "the provider" from "what this
- * provider is allowed to do". */
-.dsm-trae-region-pref{padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
 /* The credit readout's seat picker (learned from workbuddy #62). Its OWN label
    class, deliberately not the plain .dsm-trae-pref the two checkboxes use: a
    query for "the composer-credits switch" must not be able to pick this control

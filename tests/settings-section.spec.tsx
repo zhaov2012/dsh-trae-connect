@@ -206,7 +206,7 @@ describe('the section surface', () => {
     expect(screen.queryByRole('button', { name: /row\.pageBack/ })).toBeNull()
     // The body is the SAME tree the card draws, present without a click.
     expect(screen.getAllByRole('checkbox', { name: /^row\.showPointsInMainUi\b/ }).length).toBeGreaterThan(0)
-    await waitFor(() => { expect(screen.getByText(/composer|row\.regionEnableLabel/u)).toBeTruthy() })
+    await waitFor(() => { expect(screen.getAllByRole('checkbox', { name: /^row\.showPointsInMainUi\b/u }).length).toBeGreaterThan(0) })
   })
 
   it('has rules behind every class it renders', () => {
@@ -290,9 +290,8 @@ describe('the section surface', () => {
     expect(source).not.toContain('.dsm-trae-tabs')
     expect(source).not.toContain('.dsm-trae-tab-cell')
     expect(source).not.toContain('.dsm-trae-tab-dot')
-    // The provider switch moved to the capabilities section and keeps its own
-    // name — a rule for it must exist, or the box renders bare.
-    expect(TRAE_CARD_CSS).toContain('.dsm-trae-region-pref')
+    // CN-ONLY: the provider switch is removed, and its rule must not linger.
+    expect(TRAE_CARD_CSS).not.toContain('.dsm-trae-region-pref')
   })
 
   it('reflows the pool table on the TABLE width, not the viewport', () => {

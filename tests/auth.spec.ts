@@ -1,4 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -30,6 +32,17 @@ function intlStorage(token: string, expiresAt: number, userId = 'intl-user'): st
 }
 
 async function temp(): Promise<string> { const dir = await mkdtemp(join(tmpdir(), 'trae-auth-')); cleanup.push(dir); return dir }
+
+/** Spawn a short-lived child and return a PID that is proven gone (`ESRCH`). */
+async function findDeadPid(): Promise<number> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const child = spawnSync(process.execPath, ['-e', ''])
+    const pid = child.pid
+    if (pid === undefined || pid === process.pid) continue
+    try { process.kill(pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return pid }
+  }
+  throw new Error('could not obtain a dead pid')
+}
 
 /** A bare three-part JWT the way `traecli` persists it. */
 const cliJwtContent = (userId: string, exp: number): string =>
@@ -324,6 +337,65 @@ describe('TraeCredentialStore', () => {
     await store.deleteAccount(traeAccountId({ edition: 'cn', userId: 'user-a' }))
     expect(await readFile(claim, 'utf8')).toBe(`${process.pid}:fresh`)
     await expect(stat(deleted)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('recovers a tombstone lock whose dead holder also left a .takeover-* claim file', async () => {
+    const dir = await temp(); const own = join(dir, 'own.json'); const deleted = join(dir, 'own.json.deleted'); const lock = `${deleted}.lock`
+    await writeFile(own, JSON.stringify({ version: 2, credentials: [{
+      accessToken: 'own-a', userId: 'user-a', host: 'https://api.trae.cn', expiresAtMs: Date.now() + 3_600_000, edition: 'cn', source: 'dsh',
+    }] }))
+    const deadPid = await findDeadPid()
+    const record = `${deadPid}\n`
+    // Exact claim path `takeOverExitedLock` computes for `record`.
+    const hash = createHash('sha256').update(record).digest('hex').slice(0, 16)
+    const claim = `${lock}.takeover-${hash}`
+    await writeFile(lock, record)
+    await writeFile(claim, `${deadPid}\n`)
+    const old = new Date(Date.now() - 120_000)
+    await utimes(lock, old, old); await utimes(claim, old, old)
+    const store = new TraeCredentialStore({ storagePath: join(dir, 'missing.json'), edition: 'cn', ownPath: own, refresh: async () => { throw new Error('unused') } })
+    await store.deleteAccount(traeAccountId({ edition: 'cn', userId: 'user-a' }))
+    expect(JSON.parse(await readFile(deleted, 'utf8')).ids).toContain(traeAccountId({ edition: 'cn', userId: 'user-a' }))
+    await expect(stat(claim)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('does not remove an old .takeover-* claim whose recorded holder is still alive', async () => {
+    const dir = await temp(); const own = join(dir, 'own.json'); const deleted = join(dir, 'own.json.deleted'); const lock = `${deleted}.lock`
+    await writeFile(own, JSON.stringify({ version: 2, credentials: [{
+      accessToken: 'own-a', userId: 'user-a', host: 'https://api.trae.cn', expiresAtMs: Date.now() + 3_600_000, edition: 'cn', source: 'dsh',
+    }] }))
+    const deadPid = await findDeadPid()
+    const record = `${deadPid}\n`
+    const claim = `${lock}.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`
+    await writeFile(lock, record)
+    await writeFile(claim, `${process.pid}\n`)
+    const old = new Date(Date.now() - 120_000)
+    await utimes(lock, old, old); await utimes(claim, old, old)
+    const store = new TraeCredentialStore({ storagePath: join(dir, 'missing.json'), edition: 'cn', ownPath: own, refresh: async () => { throw new Error('unused') } })
+    await store.deleteAccount(traeAccountId({ edition: 'cn', userId: 'user-a' }))
+    expect(await readFile(claim, 'utf8')).toBe(`${process.pid}\n`)
+    await expect(stat(deleted)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('coalesces only concurrent credential reads and re-reads on the next sequential call', async () => {
+    const dir = await temp(); const desktop = join(dir, 'storage.json'); const own = join(dir, 'own.json')
+    await writeFile(desktop, storage('desktop-a', Date.now() + 3_600_000, undefined, 'user-a'))
+    const store = new TraeCredentialStore({ storagePath: desktop, edition: 'cn', ownPath: own, refresh: async c => ({ accessToken: c.accessToken, expiresAtMs: c.expiresAtMs }) })
+    await store.accounts()
+    let scans = 0
+    const base = store.candidates.bind(store)
+    store.candidates = () => { scans += 1; return base() }
+    // One card refresh fans out into several store reads in parallel: without
+    // coalescing those are 4+ desktop scans (mirror + each store method); with
+    // in-flight coalescing the pre-mirror wave shares one scan and the post-
+    // mirror `accounts()` list shares the next.
+    await Promise.all([store.accounts(), store.current(), store.accountIdAliases()])
+    expect(scans).toBeLessThanOrEqual(2)
+    // A later external sign-out in the app is visible on the very next await —
+    // in-flight-only memoization must never serve a settled result by TTL.
+    await writeFile(desktop, '{}')
+    await store.current()
+    expect(scans).toBeGreaterThan(1)
   })
 
   it('replaces an older own copy when the same desktop account signs in again', async () => {

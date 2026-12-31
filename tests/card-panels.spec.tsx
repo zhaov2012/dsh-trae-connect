@@ -302,20 +302,20 @@ describe('the card splits into three sections', () => {
   it('has no region scope row: one provider is not a choice', async () => {
     await renderOpen()
     // CN-ONLY: the region row is GONE, not reduced to a row of one. It offered
-    // a choice that does not exist, and with it the row's own on/off switch —
-    // which now lives with the other switches in the capabilities section.
+    // a choice that does not exist.
     expect(document.querySelector('.dsm-trae-tabs')).toBeNull()
     // The section strip is the only tablist left on the card.
     const tablists = Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"]'))
     expect(tablists).toHaveLength(1)
     expect(tablists[0]?.className).toContain('dsm-trae-panels')
 
-    // The provider switch is a SWITCH, not a tab: it stays put when the section
-    // changes, and it stays in the capabilities section.
-    expect(panel('capabilities').querySelector('.dsm-trae-region-pref')).not.toBeNull()
-    expect(panel('accounts').querySelector('.dsm-trae-region-pref')).toBeNull()
+    // CN-ONLY: the provider is always on, so no enable switch is rendered
+    // anywhere — not in capabilities, not in accounts, nor after switching tabs.
+    expect(document.querySelector('.dsm-trae-region-pref')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /regionEnableLabel/ })).toBeNull()
     fireEvent.click(tab('models'))
-    expect(panel('capabilities').querySelector('.dsm-trae-region-pref')).not.toBeNull()
+    expect(document.querySelector('.dsm-trae-region-pref')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /regionEnableLabel/ })).toBeNull()
   })
   it('carries no control in the diagnostics section', async () => {
     await renderOpen()

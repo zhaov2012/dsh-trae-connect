@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (2026-12-31)
+
+### Fixes
+
+- **去掉「启用国内版模型」开关。** 本 fork 只服务国内版 Trae，「能力」栏第一行的 `row.regionEnableLabel` 开关（连同关闭提示 `row.regionOffNotice`、死样式 `.dsm-trae-region-pref` / `.dsm-trae-region-off-notice`、三条文案键和 `toggleRegion` 逻辑）一并移除。模型列表保存时固定写入 `enabled: true`；Host 侧的 `regionEnabled` opt-out 语义保留不动，以免破坏已有配置和配置级关闭通道。输入框积分位置选择器不再因该开关关闭而禁用（积分显示已改由积分开关控制）。
+- **账号列表秒开 / 不再卡「正在加载账号…」。** 修复凭据存储删除墓碑（`.trae-auth.deleted.*.json`）的锁文件被死进程占用、且残留 `.lock.takeover-*` 认领文件阻塞后续接管的问题：`cleanOrphanTombstoneLock` 对标准 `<pid>\n` 锁先调 `cleanDeadTakeoverClaims` 清理对应孤儿接管认领文件，再交给 `withFileLock` 50ms 探测接管；认领文件只清理**当前锁记录对应的**、超过 60 秒且持有进程已退出（`kill(pid, 0)` 返回 `ESRCH`）的那一份，删除前二次确认内容未变。墓碑更新锁等待上限收紧为 600ms，同时收敛了墓碑重复全量扫描与 `mirrorLocalLogins` 并发重入（`mirrorInflight` 合并）。实测真实 `~/.dsh` 下 `TraeCredentialStore.accounts()` 首次 14 ms、二次 4 ms、三次并发共 5 ms（原先卡在秒级锁等待）。
+- **打开卡片不再重复拉同一批账号状态。** 凭据读取加 in-flight 合并（`readAllMemo` / `readDesktopMemo` / `readOwnsMemo`，settle 即清、不用墙钟 TTL，外部登录/登出下一次 `await` 立即可见）；`traeWebUsage` 新增 `accountStatesOf` 批量预填 `accountStates`，绑定账号直接复用文档已拉到的 `snapshot` / `checkinStatus` 播种行缓存，不再为同一账号发第二次 `TRAE_ACCOUNT_STATUS_PATH`；号池成员名与候选账号列表改用本地 `localPoolMembers` / `localMembers`，不再触发完整远端 `poolMembersOf`；签到领取成功后清掉该账号的积分缓存；手动点「检测账号」走 `accounts({ forceMirror: true })` 强制刷新镜像。
+- **agent-v5 子代理串帧、工具混轮与 U002 误退避（上游 issue #168 / #169 / #170）。** 跳过带 `parent_agent_run_id` 的内部子代理 SSE 帧，不再把子代理文本/工具帧混进主回答；同一轮同时返回 `ToolSearch` 与真实客户端工具时直接交付真实工具（不再报 `V5_MIXED_TOOL_CALL` 整轮失败，下一轮用完整 transcript 新开 v5 请求）；HTTP 403 且 `code=4011` 带 `U002` / `access_rejected` 视为当前通道拒绝，返回 `undefined` 继续回退 agent-v3（agent-v3 仍可能放行同一凭据），普通 4011 限流仍按 `soft_rate` 处理、不在三个通道间重复放大请求。
+- **超长 prompt 在 agent-v3 不再超网关上限。** 网关对 `/api/agent/v3/create_agent_task` 的 `user_input` JSON 上限为 262,144 UTF-8 字节，而原先 prompt 同时写进 `query` 和 `messages[0].text_content`（在 `user_input` 内重复两次），约 128 KiB 以上就触发 403 `4011 U002` 并跌回 legacy 报 429。现在 `user_input` 超过 220 KB 安全预算时，`query` / `user_input` 只放尾部预览，完整 prompt 仍由 `renderVariables` 放进 `variables`（模型可读全文）；短 prompt 保持官方原始结构不动，不影响提示缓存。
+
+### Verification
+
+- `pnpm exec vitest run`：147 文件 / 1957 例全过；`pnpm run verify:privacy`：17 项全 OK、无 skip。
+
 ## 4.21.0 (2026-12-30)
 
 本 fork 合并上游 4.20.6（保留只服务国内版 CN 与网页登录）。本版包含三部分：尚未单独发布的 fork 4.20.4（账号池每日固定选剩余积分最多的账号）、上游 4.20.0–4.20.6 的修复，以及 12-30 收尾的账号池测试/幽灵行修复。上游 4.20.0–4.20.6 原文附在下方备查（其中企业版/国际版与旧渠道描述仅对应上游多供应商版本，本 fork 仍只服务国内版）。

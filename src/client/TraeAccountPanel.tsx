@@ -124,22 +124,6 @@ export interface TraeAccountPanelProps {
   status: TraeWebUsage
   /** The status word the card already chose (loading / signed-in / …). */
   statusLabel: string
-  /** Whether the panel's provider is switched on at all. */
-  regionOn: boolean
-  /**
-   * The provider's own on/off switch, and whether a write is in flight.
-   *
-   * This control used to sit in the card's region tab row, beside a chip that
-   * could only ever show one region. A row of one is not a choice, so the row
-   * went away and the switch moved HERE, with the other "what the plugin may
-   * do" switches — which is the question it actually answers: whether this
-   * plugin's models may reach the host at all.
-   *
-   * The write itself is unchanged (the `regions` slot in the settings
-   * document); only the control's seat moved.
-   */
-  onToggleRegion(value: boolean): void
-  regionBusy: boolean
 
   /** The "show the credit readout" preference, committed plus in-flight. */
   showPointsInMainUi: boolean
@@ -315,7 +299,7 @@ function ClaimCell({ claim, onClaim, t }: {
  * which does, lives in its own section.
  */
 export function TraeAccountPanel({
-  t, settingsScope, panel, status, statusLabel, regionOn, onToggleRegion, regionBusy,
+  t, settingsScope, panel, status, statusLabel,
   showPointsInMainUi, onToggleShowPoints, creditPosition, onCreditPositionChange,
   refreshIntervalMinutes, onRefreshIntervalChange,
   sidebarPanelOn, sidebarPanelBusy, onToggleSidebarPanel,
@@ -349,8 +333,8 @@ export function TraeAccountPanel({
           it is the better one here: a card that asks the user to press Save for a
           boolean is asking them to remember something with no reason to need
           remembering. The boxes write on their own click (see the card's
-          `writePreference`), exactly like the provider switch at the top of
-          this list — so the whole card has ONE commit model instead of two.
+          `writePreference`) — so the whole card has ONE commit model instead
+          of two.
           
           The label IS the checkbox's own <label>, so the text is a larger click
           target and the accessible name needs no ARIA. */}
@@ -359,35 +343,6 @@ export function TraeAccountPanel({
           no section tabs) keeps both, because splitting content with nothing
           to navigate by would hide the switches entirely. */}
       <div className="dsm-trae-prefs">
-        {/* THE PROVIDER ITSELF — whether this plugin's models may reach the
-            host at all.
-
-            It used to be a switch beside a region chip in the card's tab row.
-            With one region left, that chip row is a row of one: it offers a
-            choice that does not exist, and the switch beside it looked like a
-            second thing to configure rather than the thing that turns the whole
-            plugin on. So the row went away and the switch came here, first in
-            this list, because it is the widest-reaching switch in it: with it
-            off, every other line below describes something the plugin is not
-            allowed to do.
-
-            The write is the card's own region write, unchanged in shape — the
-            `regions` slot in the settings document. */}
-        <label className="dsm-trae-pref dsm-trae-region-pref" title={t('row.regionSwitchHint')}>
-          <input
-            type="checkbox"
-            className="dsm-trae-pref-check"
-            checked={regionOn}
-            disabled={!writable || savingPreferences || regionBusy}
-            onChange={event => { onToggleRegion(event.currentTarget.checked) }}
-          />
-          <span className="dsm-trae-pref-copy">
-            <span className="dsm-trae-pref-label">
-              {t('row.regionEnableLabel', { region: t('row.regionCn') })}
-            </span>
-            <span className="dsm-trae-pref-hint">{t('row.regionSwitchHint')}</span>
-          </span>
-        </label>
         {/* REGION-AGNOSTIC: a readout exists on either side (CN credits,
             international plan), so the switch that turns it on belongs on either
             side. The hint names whichever figure THIS panel's readout would show,
@@ -413,18 +368,15 @@ export function TraeAccountPanel({
             beside the show/hide box because the two answer one question together
             ("show it, and where"), and because a user only reaches for this when
             the default seat is unavailable — typically after installing another
-            plugin that occupies the composer row. A panel that is switched off
-            gets a disabled control rather than none: it still has no readout to
-            place, but the control's ABSENCE would look like the feature went
-            away. */}
+            plugin that occupies the composer row. */}
         <label className="dsm-trae-pref dsm-trae-credit-position-pref" title={t('row.creditPositionHint')}>
           <span className="dsm-trae-pref-copy">
             <span className="dsm-trae-pref-lead">
               <span className="dsm-trae-pref-label">{t('row.creditPositionLabel')}</span>
               <select
                 className="dsm-trae-credit-position"
-                value={regionOn ? creditPosition : 'composer'}
-                disabled={!regionOn || !writable || savingPreferences}
+                value={creditPosition}
+                disabled={!writable || savingPreferences}
                 aria-label={t('row.creditPositionAria', {
                   region: t('row.regionCn'),
                 })}

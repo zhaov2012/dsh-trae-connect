@@ -25,13 +25,9 @@ export const en = {
   'row.expand': 'Expand',
   'row.collapse': 'Collapse',
   'row.regionCn': 'Domestic',
-  'row.regionEnableLabel': 'Offer the {region} provider to DSH',
-  'row.regionSwitchHint': 'Switch this provider off to take its models out of the DSH model picker. Your account, credits, and model settings are kept, and come back when you switch it on again.',
-  'row.regionOffNotice': 'This provider is switched off. None of its models are offered to DSH. Your account, credits, and model settings are kept. Switch it back on under Capabilities.',
   // SECTION TABS: the card's own top-level split (account / models /
   // capabilities / diagnostics). They split ONE document — this provider's —
-  // so the copy names a section and never a provider. The provider's own
-  // on/off switch sits with the other switches in the capabilities section.
+  // so the copy names a section and never a provider.
   'row.panelAria': 'Card sections',
   'row.panelAccounts': 'Account',
   'row.panelCapabilities': 'Capabilities',
@@ -612,12 +608,8 @@ export const zh: Record<TraeSettingsKey, string> = {
   'row.expand': '展开',
   'row.collapse': '收起',
   'row.regionCn': '国内版',
-  'row.regionEnableLabel': '启用{region}模型',
-  'row.regionSwitchHint': '关闭此开关后，插件会从模型列表中隐藏该区域的模型，并保留账号和设置。再次打开开关即可恢复。',
-  'row.regionOffNotice': '该区域已关闭，账号和设置已保留。可在「能力」里重新打开开关恢复模型。',
   // 分栏：卡片自己的顶层切分（账号 / 模型 / 能力 / 诊断）。这一排拆的是同一份
   // 文档——就是这一个供应商的文档——所以文案说的是「栏」，不是「供应商」。
-  // 供应商自己的开关和别的开关一起放在「能力」栏里。
   'row.panelAria': '卡片分区',
   'row.panelAccounts': '账号',
   'row.panelCapabilities': '能力',

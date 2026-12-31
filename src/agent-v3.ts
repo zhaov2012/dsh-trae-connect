@@ -823,6 +823,89 @@ function renderVariables(
 }
 
 /**
+ * Live-measured gateway ceiling on `/api/agent/v3/create_agent_task` (2026-12-31):
+ * the gateway rejects requests whose serialized `user_input` JSON exceeds
+ * 262,144 UTF-8 bytes with HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`.
+ * It is a whole-`user_input` limit (splitting into multiple messages does not
+ * bypass it), NOT a whole-body limit: `render_context.variables` of 3.2 MB and a
+ * top-level `query` of 1 MB both returned HTTP 200.
+ *
+ * Because the prompt used to be duplicated into both `user_input.query` and
+ * `user_input.messages[0].text_content`, any prompt past ~128 KiB crossed the
+ * cap, fell through to legacy `llm_utils_chat`, and surfaced a misleading 429.
+ *
+ * `renderVariables` keeps the FULL prompt in `input` / `raw_input` / `user_input`,
+ * which the model reads (verified live: 1.06 MB prompt answered the marker placed
+ * only at its end). So for large turns we put a bounded tail preview in
+ * `user_input` and `query` and keep the full prompt in `variables`. Short turns
+ * keep the exact official layout so upstream prompt caching is untouched.
+ */
+const USER_INPUT_SAFE_BYTES = 220_000
+
+function promptQueryJson(text: string, imageIds: readonly string[]): string {
+  return JSON.stringify([
+    { type: 'text', data: { content: text } },
+    ...imageIds.map(imageId => ({ type: 'image', data: { image_id: imageId } })),
+  ])
+}
+
+function tailByUtf8Bytes(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (Buffer.byteLength(text.slice(text.length - mid), 'utf8') <= maxBytes) lo = mid
+    else hi = mid - 1
+  }
+  let start = text.length - lo
+  const code = text.charCodeAt(start)
+  if (code >= 0xdc00 && code <= 0xdfff && start > 0) start += 1
+  return text.slice(start)
+}
+
+function buildPromptQueries(prompt: string, imageIds: readonly string[], inputId: string): {
+  query: string
+  userInput: Record<string, unknown>
+} {
+  const fullQuery = promptQueryJson(prompt, imageIds)
+  const fullUserInput = {
+    id: inputId,
+    messages: [{ type: 'text', text_content: prompt }, ...imageIds.map(imageId => ({ type: 'image', image_id: imageId }))],
+    query: fullQuery,
+  }
+  if (Buffer.byteLength(JSON.stringify(fullUserInput), 'utf8') <= USER_INPUT_SAFE_BYTES) {
+    return { query: fullQuery, userInput: fullUserInput }
+  }
+  // Binary-search the largest tail preview that still fits both `user_input`
+  // (counted twice: `text_content` and `query`) and the 220 KB safety budget.
+  let lo = 0
+  let hi = prompt.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    const preview = tailByUtf8Bytes(prompt, mid)
+    const q = promptQueryJson(preview, imageIds)
+    const candidate = {
+      id: inputId,
+      messages: [{ type: 'text', text_content: preview }, ...imageIds.map(imageId => ({ type: 'image', image_id: imageId }))],
+      query: q,
+    }
+    if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') <= USER_INPUT_SAFE_BYTES) lo = mid
+    else hi = mid - 1
+  }
+  const preview = tailByUtf8Bytes(prompt, lo)
+  const boundedQuery = promptQueryJson(preview, imageIds)
+  return {
+    query: boundedQuery,
+    userInput: {
+      id: inputId,
+      messages: [{ type: 'text', text_content: preview }, ...imageIds.map(imageId => ({ type: 'image', image_id: imageId }))],
+      query: boundedQuery,
+    },
+  }
+}
+
+/**
  * Build the create_agent_task body for one OpenAI chat turn. The 5th argument
  * is optional so tests can construct a body without parsing the tools twice.
  */
@@ -842,10 +925,7 @@ export function buildAgentV3TaskBody(
   if (uid === '') throw new Error('Trae credential has no userId')
   if (deviceId === '') throw new Error('Trae identity has no deviceId')
 
-  const query = JSON.stringify([
-    { type: 'text', data: { content: prompt } },
-    ...imageIds.map(imageId => ({ type: 'image', data: { image_id: imageId } })),
-  ])
+  const { query, userInput } = buildPromptQueries(prompt, imageIds, randomBytes(12).toString('hex'))
   const variables = renderVariables(uid, deviceId, modelKey, prompt, systemPrompt, identity)
   const rawRules = systemPrompt === ''
     ? []
@@ -874,14 +954,7 @@ export function buildAgentV3TaskBody(
     permission_profile_id: 'auto_approval',
     extra: { auth_token: credential.accessToken, user_scope: 'marscode' },
     query,
-    user_input: {
-      id: randomBytes(12).toString('hex'),
-      messages: [
-        { type: 'text', text_content: prompt },
-        ...imageIds.map(imageId => ({ type: 'image', image_id: imageId })),
-      ],
-      query,
-    },
+    user_input: userInput,
     history_id_list: [],
     missing_history: null,
     available_tool_list: availableToolListForUpstream(toolInfo.available),

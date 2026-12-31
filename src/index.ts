@@ -803,7 +803,7 @@ interface TraeRegionStack {
    * is never disturbed. Throwing is treated by callers as "no status for this
    * account", which keeps the row visible without a figure.
    */
-  accountStateOf(accountId: string): Promise<TraeWebAccountState | undefined>
+  accountStateOf(accountId: string): Promise<TraeWebAccountState>
   /**
    * Claim today's check-in reward FOR ONE NAMED ACCOUNT through a throwaway
    * client bound to that account (same shared device id), so the row's own
@@ -1392,7 +1392,11 @@ export function apply(ctx: Context, config: Config): void {
           // produce.
           checkinStateOfAccount(panel, accountId, () => client.checkinStatus()),
         ])
-        if (snapshot.status === 'fulfilled') state.credits = toCredits(snapshot.value)
+        if (snapshot.status === 'fulfilled') {
+          const measuredCredits = toCredits(snapshot.value)
+          state.credits = measuredCredits
+          poolCreditCache[panel].set(accountId, poolCreditsOf(measuredCredits))
+        }
         if (checkin.status === 'rejected') {
           // Unreachable in practice: the shared measurement turns a failed read
           // into a REASON rather than a rejection. Kept so that a future change
@@ -1444,6 +1448,9 @@ export function apply(ctx: Context, config: Config): void {
         delete checkinStateCache[panel][accountId]
         const checkin = await client.checkinStatus()
         recordPoolCheckinSuccess(checkinStateCache[panel], accountId, poolCheckinStateOf(checkin), Date.now())
+        // A claim just paid this account: drop its cached credit total so the
+        // pool row (and daily pick) re-measures instead of showing pre-claim credit.
+        poolCreditCache[panel].delete(accountId)
         return { claim, checkin }
       },
       discoverModels: async (signal?: AbortSignal): Promise<readonly TraeModelInfo[]> => {
@@ -1776,10 +1783,10 @@ export function apply(ctx: Context, config: Config): void {
   const poolCatalogOf = (panel: TraePanel): readonly TraeModelInfo[] =>
     stacks[panel].lastDiscovery.length > 0 ? stacks[panel].lastDiscovery : stacks[panel].catalog.current()
 
-  /** Id → display name for one panel, for the rows a batch reports. */
+  /** Id → display name for one panel, for the rows a batch reports. LOCAL ONLY. */
   const poolMemberNamesOf = async (panel: TraePanel): Promise<Record<string, string>> => {
     const names: Record<string, string> = {}
-    for (const member of await poolMembersOf(panel)) names[member.account.id] = member.account.accountName
+    for (const member of await localPoolMembers(panel)) names[member.account.id] = member.account.accountName
     return names
   }
 
@@ -2169,14 +2176,10 @@ export function apply(ctx: Context, config: Config): void {
       canonicalAccountIds: (stored, ids) => canonicalPoolMemberIdsOf(panel, stored, ids),
       effectiveMemberAccountIds: async stored => {
         const saved = await canonicalPoolMemberIdsOf(panel, stored)
-        return effectiveMembersOf(saved, new Set((await poolMembersOf(stored)).map(member => member.account.id)))
+        return effectiveMembersOf(saved, new Set((await localPoolMembers(stored)).map(member => member.account.id)))
       },
-      memberNames: async stored => {
-        const names: Record<string, string> = {}
-        for (const member of await poolMembersOf(stored)) names[member.account.id] = member.account.accountName
-        return names
-      },
-      otherAccounts: async stored => (await poolMembersOf(stored)).map(member => member.account),
+      memberNames: stored => poolMemberNamesOf(stored),
+      otherAccounts: async stored => (await localPoolMembers(stored)).map(member => member.account),
       currentAccountId: async stored => {
         const configured = configuredAccountsOf(current())[stored]
         return isTraeAccountId(configured) ? configured : undefined
@@ -2302,6 +2305,41 @@ export function apply(ctx: Context, config: Config): void {
     // Per-account status for one row of the card's account table (check-in /
     // balances / subscription), read without disturbing which account is bound.
     accountStateOf: (panel, accountId) => stacks[panel].accountStateOf(accountId),
+    // Seed the card's per-account rows from ONE pass. The bound account's
+    // `snapshot()` and `checkinStatus()` were ALREADY awaited by `traeWebUsage`
+    // right above, so they are handed in here rather than fetched a second time;
+    // sibling accounts run concurrently and feed the shared check-in cache.
+    accountStatesOf: async (panel, accountIds, preloaded) => {
+      const selectedCredential = await stacks[panel].store.current().catch(() => undefined)
+      return Promise.all(accountIds.map(async (accountId): Promise<TraeWebAccountState> => {
+        const isPreloadedBound = preloaded !== undefined
+          && preloaded.accountId === accountId
+          && traeAccountIdMatches(selectedCredential ?? ({ userId: accountId } as TraeCredential), accountId)
+        if (isPreloadedBound && preloaded.checkin !== undefined) {
+          const state: TraeWebAccountState = { id: accountId }
+          if (preloaded.snapshot?.status === 'fulfilled') {
+            const measuredCredits = toCredits(preloaded.snapshot.value)
+            state.credits = measuredCredits
+            poolCreditCache[panel].set(accountId, poolCreditsOf(measuredCredits))
+          }
+          if (preloaded.checkin.status === 'fulfilled') {
+            recordPoolCheckinSuccess(checkinStateCache[panel], accountId, poolCheckinStateOf(preloaded.checkin.value), Date.now())
+            state.checkin = toCheckin({
+              checkedIn: preloaded.checkin.value.checkedIn ?? false,
+              ...preloaded.checkin.value.credits === undefined ? {} : { credits: preloaded.checkin.value.credits },
+              didCheckedIn: preloaded.checkin.value.didCheckedIn ?? false,
+              enabled: preloaded.checkin.value.enabled ?? false,
+              ...preloaded.checkin.value.extraCredits === undefined ? {} : { extraCredits: preloaded.checkin.value.extraCredits },
+            })
+          } else {
+            state.checkinError = safeMessage(preloaded.checkin.reason)
+            if (isCredentialRejected(preloaded.checkin.reason)) state.signInRequired = true
+          }
+          return state
+        }
+        return stacks[panel].accountStateOf(accountId)
+      }))
+    },
     // Claim today's check-in FOR one named account, leaving the binding alone.
     claimCheckinOf: (panel, accountId) => stacks[panel].claimCheckinOf(accountId),
     // The account pool (issue #44). Built per request so the bag always describes
@@ -2323,10 +2361,10 @@ export function apply(ctx: Context, config: Config): void {
       },
       effectiveMemberAccountIds: async panel => {
         const saved = await canonicalPoolMemberIdsOf(panel)
-        return effectiveMembersOf(saved, new Set((await poolMembersOf(panel)).map(member => member.account.id)))
+        return effectiveMembersOf(saved, new Set((await localPoolMembers(panel)).map(member => member.account.id)))
       },
       memberNames: panel => poolMemberNamesOf(panel),
-      otherAccounts: async panel => (await poolMembersOf(panel)).map(member => member.account),
+      otherAccounts: async panel => (await localPoolMembers(panel)).map(member => member.account),
       currentAccountId: async panel => {
         // The account that would bill the NEXT request, not the saved binding:
         // with the pool on, those differ, and the card's "serving now" line must

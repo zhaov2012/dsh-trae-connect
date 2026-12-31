@@ -221,13 +221,12 @@ describe('the credit-position picker in the card (learned from workbuddy #62)', 
     expect(regions['ai']?.['creditPosition']).toBe('stats')
   })
 
-  it('disables the picker for a panel that is switched off, rather than hiding it', () => {
-    // A panel that is off has no readout to place, so the control must not
-    // write. It is DISABLED rather than removed: a control that vanished would
-    // read as the feature having gone away.
+  it('stays enabled on a writable card even if a legacy enabled:false flag is stored', () => {
+    // CN-ONLY removed the provider switch: the fork is always on, so a leftover
+    // `enabled: false` flag must not lock the credit-position picker either.
     const holder = makeScope({ showPointsInMainUi: true, regions: { cn: { enabled: false } } })
     renderOpen(holder.scope)
-    expect(positionPicker().disabled).toBe(true)
+    expect(positionPicker().disabled).toBe(false)
   })
 
   it('is independent of the show/hide box: a hidden readout keeps its seat', async () => {

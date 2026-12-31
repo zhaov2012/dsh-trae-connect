@@ -1,4 +1,4 @@
-import { copyFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -700,6 +700,26 @@ export class TraeCredentialStore {
   private readonly runningApps: RunningProbe
   private inflight: Promise<TraeCredential> | undefined
   private inflightBound: Promise<TraeCredential> | undefined
+  /** Coalesces concurrent mirror runs (one per store instance). */
+  private mirrorInflight: Promise<void> | undefined
+  /**
+   * In-flight-only memo for credential reads. One card document calls
+   * `accounts`, `status`, `current`, `credentialOf` and `accountIdAliases`
+   * concurrently — without coalescing each of those re-opened the desktop
+   * storage and the own JSON file (an N×3+ file-read storm on OneDrive-backed
+   * profiles). Entries clear as soon as the read settles (never a wall-clock
+   * TTL): an external Trae login, an `rm` in a test, or a desktop sign-out is
+   * visible on the very next `await`, not 5 seconds later.
+   */
+  private readAllMemo: Promise<TraeCredential[]> | undefined
+  private readDesktopMemo: Promise<{ credentials: TraeCredential[]; failures: TraeCandidateFailure[] }> | undefined
+  private readOwnsMemo: Promise<TraeCredential[]> | undefined
+
+  private invalidateReads(desktopToo = false): void {
+    this.readAllMemo = undefined
+    this.readOwnsMemo = undefined
+    if (desktopToo) this.readDesktopMemo = undefined
+  }
   /**
    * In-flight refreshes of individual accounts, one per account id.
    *
@@ -842,7 +862,17 @@ export class TraeCredentialStore {
     const info = await stat(lock).catch(() => undefined)
     if (info === undefined || Date.now() - info.mtimeMs < 60_000) return
     const record = await readFile(lock, 'utf8').catch(() => undefined)
-    if (record === undefined || /^\d+\s*$/u.test(record)) return
+    // Delegate a plain `<pid>\n` lock (what `withFileLock` writes) to a 50ms
+    // `withFileLock` probe instead of returning early: the atomic-write
+    // package's own takeover handles dead holders — UNLESS an orphaned
+    // `<lock>.takeover-<hash>` claim file is blocking its `writeFile('wx')`.
+    // Clean dead `.takeover-*` claims here so that probe can succeed. The lock
+    // and its claim stay untouched when the recorded PID is still alive.
+    if (record !== undefined && /^\d+\n$/u.test(record)) {
+      await this.cleanDeadTakeoverClaims(lock, record)
+      return
+    }
+    if (record === undefined) return
     const claim = `${lock}.cleanup`
     const takeover = `${claim}.takeover`
     const token = `${process.pid}:${Date.now()}`
@@ -889,6 +919,47 @@ export class TraeCredentialStore {
   }
 
   /**
+   * Remove `<lock>.takeover-<hex>` claim files left behind by a crashed
+   * `takeOverExitedLock` (e.g. process killed after `writeFile(claim, wx)` and
+   * before `rm(claim)`).
+   *
+   * Why this matters: `dsh-atomic-write`'s takeover refuses to proceed when
+   * that claim path already exists (`EEXIST`), treating it as "another
+   * contender owns the claim". If the claim's writer died, no contender owns
+   * it — yet every future `withFileLock` times out forever. We only touch the
+   * exact `<lock>.takeover-<sha256(record)[:16]>` for the lock's CURRENT record
+   * (so a claim belonging to a still-held or newer lock is never touched), and
+   * only when that file is older than 60s and names a PID that no longer exists.
+   * The lock itself is left to `withFileLock`'s own `takeOverExitedLock`, which
+   * re-checks the record and PID under that claim.
+   */
+  private async cleanDeadTakeoverClaims(lock: string, record: string): Promise<void> {
+    const expectedName = `${basename(lock)}.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`
+    const dir = dirname(lock)
+    const names = await readdir(dir).catch(() => [] as string[])
+    for (const name of names) {
+      if (name !== expectedName) continue
+      const claimPath = join(dir, name)
+      const claimInfo = await stat(claimPath).catch(() => undefined)
+      if (claimInfo === undefined || Date.now() - claimInfo.mtimeMs < 60_000) continue
+      const claimRecord = await readFile(claimPath, 'utf8').catch(() => undefined)
+      if (claimRecord === undefined) continue
+      const match = /^(\d+)\n$/u.exec(claimRecord)
+      if (match === null) continue
+      const pid = Number(match[1])
+      if (pid <= 0 || pid > 0x7fffffff || pid === process.pid) continue
+      const alive = ((): boolean => {
+        try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' }
+      })()
+      if (alive) continue
+      // Claim file may have been replaced by a live contender since our read:
+      // re-read and only remove when its bytes still name that dead PID.
+      if (await readFile(claimPath, 'utf8').catch(() => undefined) !== claimRecord) continue
+      await rm(claimPath, { force: true }).catch(() => undefined)
+    }
+  }
+
+  /**
    * Read, mutate, and write the tombstone list under ONE lock.
    *
    * The tombstone file is read-modify-write state shared by two flows that run
@@ -915,7 +986,7 @@ export class TraeCredentialStore {
         ids: [...document.ids],
         entries: [...document.entries].filter(([id]) => document.ids.has(id)).map(([id, recordedAtMs]) => ({ id, recordedAtMs })),
       }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
-    }).catch(() => undefined)
+    }, { waitMs: 600 }).catch(() => undefined)
   }
 
   /**
@@ -959,7 +1030,21 @@ export class TraeCredentialStore {
    *     the app, via a tombstone that is dropped once the app no longer holds it
    *     (so a later sign-in is mirrored again).
    */
-  private async mirrorLocalLogins(): Promise<void> {
+  /**
+   * Serialized entry point for {@link mirrorLocalLoginsNow}.
+   * Concurrent callers share one in-flight run; sequential calls re-scan so an
+   * external login or sign-out in the Trae app is mirrored on the next read.
+   */
+  private mirrorLocalLogins(): Promise<void> {
+    if (this.mirrorInflight !== undefined) return this.mirrorInflight
+    const run = this.mirrorLocalLoginsNow().then(() => undefined).finally(() => {
+      if (this.mirrorInflight === run) this.mirrorInflight = undefined
+    })
+    this.mirrorInflight = run
+    return run
+  }
+
+  private async mirrorLocalLoginsNow(): Promise<void> {
     const { credentials: discovered } = await this.readDesktopAll()
     const own = await this.readOwns()
     const fusionByOldUid = uidFusionByOldUid([...discovered, ...own])
@@ -982,14 +1067,17 @@ export class TraeCredentialStore {
       await this.updateTombstones((ids, entries) => {
         for (const id of legacyFusionTombstones) { ids.delete(id); entries.delete(id) }
       })
-      tombstones = await this.readTombstones()
+      tombstones = new Set([...tombstones].filter(id => !legacyFusionTombstones.has(id)))
     }
     const stale = [...tombstones].some(id => !enrichedDiscovered.some(credential => traeAccountIdMatches(credential, id)))
-    if (stale) await this.updateTombstones((ids, entries) => {
-      for (const id of [...ids]) {
-        if (!enrichedDiscovered.some(credential => traeAccountIdMatches(credential, id))) { ids.delete(id); entries.delete(id) }
-      }
-    })
+    if (stale) {
+      await this.updateTombstones((ids, entries) => {
+        for (const id of [...ids]) {
+          if (!enrichedDiscovered.some(credential => traeAccountIdMatches(credential, id))) { ids.delete(id); entries.delete(id) }
+        }
+      })
+      tombstones = new Set([...tombstones].filter(id => enrichedDiscovered.some(credential => traeAccountIdMatches(credential, id))))
+    }
     const candidates = enrichedDiscovered.filter(credential =>
       this.matchesRegion(credential)
       && ![...tombstones].some(id => traeAccountIdMatches(credential, id)))
@@ -1039,6 +1127,7 @@ export class TraeCredentialStore {
         if (next !== existing) byId.set(id, next)
       }
       await writeOwn(ownPath, [...byId.values()])
+      this.invalidateReads()
     })
   }
 
@@ -1128,7 +1217,7 @@ export class TraeCredentialStore {
     return eligible.length > 0 ? eligible : discovered
   }
 
-  async accounts(): Promise<TraeAccountChoice[]> {
+  async accounts(_options?: { forceMirror?: boolean }): Promise<TraeAccountChoice[]> {
     // Every read of the account list is also the refresh point: a local Trae
     // login that has no plugin copy yet gets one here, so the card and the pool
     // only ever deal in copies the plugin can bill, refresh, and delete.
@@ -1417,6 +1506,7 @@ export class TraeCredentialStore {
         written.push(id)
       }
       await writeOwn(ownPath, [...byId.values()])
+      this.invalidateReads()
     })
     // A newly imported account is now the one the user wants to use; bind it so
     // the next request does not silently keep billing the previous account.
@@ -1462,6 +1552,7 @@ export class TraeCredentialStore {
       }
       byId.set(id, stored)
       await writeOwn(ownPath, [...byId.values()])
+      this.invalidateReads()
     })
     this.accountId = id
     this.inflight = undefined
@@ -1698,6 +1789,7 @@ export class TraeCredentialStore {
         if (!enriched.some(credential => traeAccountIdMatches(credential, accountId))) return false
         const next = enriched.filter(credential => !traeAccountIdMatches(credential, accountId))
         await writeOwn(path, next)
+        this.invalidateReads()
         return true
       }).catch(() => false)
       mutated = mutated || dropped
@@ -1752,7 +1844,17 @@ export class TraeCredentialStore {
    * region's accounts are invisible to selection, refresh, and status alike,
    * which is what keeps the two regions' providers from cross-billing.
    */
-  private async readAll(): Promise<TraeCredential[]> {
+  private readAll(): Promise<TraeCredential[]> {
+    if (this.readAllMemo === undefined) {
+      const value: Promise<TraeCredential[]> = this.readAllUncached().finally(() => {
+        if (this.readAllMemo === value) this.readAllMemo = undefined
+      })
+      this.readAllMemo = value
+    }
+    return this.readAllMemo
+  }
+
+  private async readAllUncached(): Promise<TraeCredential[]> {
     const { credentials: desktop } = await this.readDesktopAll()
     const own = await this.readOwns()
     const fusionByOldUid = uidFusionByOldUid([...desktop, ...own])
@@ -1875,7 +1977,17 @@ export class TraeCredentialStore {
     return credential
   }
 
-  private async readDesktopAll(): Promise<{ credentials: TraeCredential[]; failures: TraeCandidateFailure[] }> {
+  private readDesktopAll(): Promise<{ credentials: TraeCredential[]; failures: TraeCandidateFailure[] }> {
+    if (this.readDesktopMemo === undefined) {
+      const value: Promise<{ credentials: TraeCredential[]; failures: TraeCandidateFailure[] }> = this.readDesktopAllUncached().finally(() => {
+        if (this.readDesktopMemo === value) this.readDesktopMemo = undefined
+      })
+      this.readDesktopMemo = value
+    }
+    return this.readDesktopMemo
+  }
+
+  private async readDesktopAllUncached(): Promise<{ credentials: TraeCredential[]; failures: TraeCandidateFailure[] }> {
     const credentials: TraeCredential[] = []
     const failures: TraeCandidateFailure[] = []
     for (const candidate of this.candidates()) {
@@ -1916,7 +2028,17 @@ export class TraeCredentialStore {
    * Every readable plugin-owned copy, in candidate order; absent or corrupt
    * files are skipped rather than propagated.
    */
-  private async readOwns(): Promise<TraeCredential[]> {
+  private readOwns(): Promise<TraeCredential[]> {
+    if (this.readOwnsMemo === undefined) {
+      const value: Promise<TraeCredential[]> = this.readOwnsUncached().finally(() => {
+        if (this.readOwnsMemo === value) this.readOwnsMemo = undefined
+      })
+      this.readOwnsMemo = value
+    }
+    return this.readOwnsMemo
+  }
+
+  private async readOwnsUncached(): Promise<TraeCredential[]> {
     const copies: TraeCredential[] = []
     for (const path of this.ownCandidates()) {
       try {
@@ -2030,6 +2152,7 @@ export class TraeCredentialStore {
           .filter(item => !traeAccountIdMatches(item, refreshedId))
         entries.push(refreshedCredential)
         await writeOwn(ownPath, entries)
+        this.invalidateReads()
       })
       return refreshedCredential
     } catch (error: unknown) {

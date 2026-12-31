@@ -742,6 +742,62 @@ describe('agent-v3 fallbacks and errors', () => {
     expect(calls[2]).toContain('/api/agent/v3/llm_utils_chat')
   })
 
+  it('falls back to agent-v3 when agent-v5 rejects the same credential with 403 U002', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      if (url.includes('/api/agent/v5/generate')) {
+        return new Response(JSON.stringify({ code: 4011, message: 'access_rejected [U002]' }), { status: 403 })
+      }
+      return agentV3Response([
+        agentV3Event('thought', { thought: 'v3-pong' }),
+        agentV3Event('turn_completion', { finish_reason: 'stop', task_completion: true }),
+      ])
+    }) as typeof fetch
+    const result = await new TraeSoloBridge(agentV3Client(fetchImpl)).chatStream(JSON.stringify({
+      model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'ping' }],
+    }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(await result.response.text()).toContain('v3-pong')
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toContain('/api/agent/v5/generate')
+    expect(calls[1]).toContain('/api/agent/v3/create_agent_task')
+  })
+
+  it('reports soft_rate only after v5, v3 and legacy all reject with U002', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      return new Response(JSON.stringify({ code: 4011, message: 'access_rejected [U002]' }), { status: 403 })
+    }) as typeof fetch
+    const result = await new TraeSoloBridge(agentV3Client(fetchImpl)).chatStream(JSON.stringify({
+      model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'ping' }],
+    }))
+    expect(result).toMatchObject({ ok: false, status: 429, kind: 'soft_rate' })
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).toContain('/api/agent/v5/generate')
+    expect(calls[1]).toContain('/api/agent/v3/create_agent_task')
+    expect(calls[2]).toContain('/api/agent/v3/llm_utils_chat')
+  })
+
+  it('does not replay an honest v5 429 through v3 or legacy', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      return new Response(JSON.stringify({ code: 4011, message: 'rate limited' }), { status: 429 })
+    }) as typeof fetch
+    const result = await new TraeSoloBridge(agentV3Client(fetchImpl)).chatStream(JSON.stringify({
+      model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'ping' }],
+    }))
+    expect(result).toMatchObject({ ok: false, status: 429, kind: 'soft_rate' })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('/api/agent/v5/generate')
+  })
+
   it('sends X-Helios and X-Medusa and >= 10 available_tool_list entries for admission', async () => {
     const { fetchImpl, requests } = recordingFetch(() => agentV3Response([
       agentV3Event('thought', { thought: 'pong' }), agentV3Event('turn_completion', { finish_reason: 'stop', task_completion: true }),
@@ -789,5 +845,42 @@ describe('agent-v3 fallbacks and errors', () => {
   it('classifies a streamed 1001 probe as authentication', () => {
     expect(classifyProbeError('Trae refused the request · Trae code 1001 · upstream: not able to authenticate you'))
       .toMatchObject({ verdict: 'auth' })
+  })
+
+  it('keeps user_input below the 256 KiB gateway cap while keeping the full prompt in variables', async () => {
+    // Live measurement (2026-12-31): create_agent_task rejects requests whose
+    // serialized `user_input` exceeds 262,144 UTF-8 bytes with 403 4011 [U002].
+    // `render_context.variables` and top-level `query` have no such cap, and the
+    // model reads the prompt from `variables.user_input`.
+    const bigPrompt = '中文上下文填充 abcdefgh\n'.repeat(20_000) + '\nFINAL_MARKER_ZZ9988'
+    const body = buildAgentV3TaskBody({ model: 'glm-5.3-flash', messages: [{ role: 'user', content: bigPrompt }] }, 'glm-5.3-flash', credential, identity)
+    expect(Buffer.byteLength(JSON.stringify(body['user_input']), 'utf8')).toBeLessThan(250_000)
+    expect(Buffer.byteLength(String(body['query']), 'utf8')).toBeLessThan(250_000)
+    const variables = JSON.parse(String((body['render_context'] as { variables: string }).variables)) as Record<string, unknown>
+    expect(variables['user_input']).toBe('User: ' + bigPrompt)
+    expect(variables['input']).toBe('User: ' + bigPrompt)
+    const userInput = body['user_input'] as { query: string, messages: Array<{ text_content: string }> }
+    expect(userInput.messages[0]?.text_content.endsWith('FINAL_MARKER_ZZ9988')).toBe(true)
+    expect(userInput.query).toContain('FINAL_MARKER_ZZ9988')
+  })
+
+  it('serves an oversized (>256 KiB user_input) turn on agent-v3 without falling back to legacy llm_utils_chat', async () => {
+    const { fetchImpl, requests } = recordingFetch(() => agentV3Response([
+      agentV3Event('thought', { thought: 'big-context ok' }),
+      agentV3Event('turn_completion', { finish_reason: 'stop', task_completion: true }),
+    ]), true)
+    const bigPrompt = 'a'.repeat(200_000) + '中文多字节尾部' + 'b'.repeat(200_000) + 'TAIL_TOKEN_4242'
+    const result = await bridgeWithV3Only(fetchImpl).chatStream(JSON.stringify({
+      model: 'deepseek-v4.1-flash',
+      messages: [{ role: 'user', content: bigPrompt }],
+    }))
+    expect(result.ok).toBe(true)
+    const urls = requests.map(r => r.url)
+    expect(urls.some(u => u.includes('/api/agent/v3/llm_utils_chat'))).toBe(false)
+    const v3Req = requests.find(r => r.url.includes('/api/agent/v3/create_agent_task'))
+    const sent = JSON.parse(decryptAgentV3Body(v3Req?.body ?? '', v3Req?.headers['x-request-pin'] ?? '', v3Req?.headers['x-requested-at'] ?? '')) as Record<string, unknown>
+    expect(Buffer.byteLength(JSON.stringify(sent['user_input']), 'utf8')).toBeLessThan(250_000)
+    const variables = JSON.parse(String((sent['render_context'] as { variables: string }).variables)) as Record<string, unknown>
+    expect(variables['user_input']).toBe('User: ' + bigPrompt)
   })
 })
